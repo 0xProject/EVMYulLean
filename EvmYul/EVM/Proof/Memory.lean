@@ -110,8 +110,8 @@ set_option autoImplicit false
 namespace ffi.ByteArray
 
 /-- `zeroes` is `Array.replicate` behind an `@[extern]`, so it has the requested size. Stated
-against `USize.toNat` rather than a specific `Nat`-cast spelling of the argument, because the
-padding length inside `ByteArray.readWithPadding` can normalize in more than one way. -/
+against `USize.toNat` rather than a specific `Nat`-cast spelling of the argument, so callers with
+differently normalized `USize` padding lengths can rewrite with it. -/
 @[simp] theorem size_zeroes (u : USize) : (ffi.ByteArray.zeroes u).size = u.toNat := by
   simp [ffi.ByteArray.zeroes, ByteArray.size]
 
@@ -302,7 +302,9 @@ theorem readWithPadding_eq_extract (source : ByteArray) (addr len : ℕ)
   rw [hEq]
   have hsize : (source.extract addr (addr + len)).size = len := by
     simp; omega
-  rw [hsize, append_zeroes (by simp)]
+  rw [hsize, Nat.sub_self]
+  ext1
+  simp
 
 /-! ## Read-over-write
 

@@ -223,11 +223,13 @@ def ByteArray.ofBlob (self : Blob) : Except String ByteArray := do
   pure ⟨chunks.toArray⟩
 
 /-- Reads `size` bytes from `start`, zero-padding on the right. Departure from upstream: slices via
-`List.drop`/`List.take` so the kernel can unfold it; see `ByteArray.write`. -/
+`List.drop`/`List.take` so the kernel can unfold it, and pads with `Array.replicate` instead of
+`ffi.ByteArray.zeroes`, whose `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can
+be `2³²`); see `ByteArray.write`. -/
 def ByteArray.readBytes (source : ByteArray) (start size : ℕ) : ByteArray :=
   let read :=
     ⟨⟨source.data.toList.drop start |>.take size⟩⟩
-  read ++ ffi.ByteArray.zeroes ⟨size - read.size⟩
+  read ++ ⟨Array.replicate (size - read.size) 0⟩
 
 /-- Reads up to `len` bytes from `addr` without padding. Departure from upstream: clamps to
 `source.size - addr` and slices via `List` operations; see `ByteArray.write`. -/
@@ -238,12 +240,16 @@ def ByteArray.readWithoutPadding (source : ByteArray) (addr len : ℕ) : ByteArr
 
 private def inf := 2^66
 
+/-- Reads `len` bytes from `addr`, zero-padding on the right, and panics when `len ≥ 2⁶⁴`.
+Departure from upstream: pads with `Array.replicate` instead of `ffi.ByteArray.zeroes`, whose
+`USize` length wraps modulo `2 ^ System.Platform.numBits` (which can be `2³²`); see
+`ByteArray.write`. -/
 def ByteArray.readWithPadding (source : ByteArray) (addr len : ℕ) : ByteArray :=
   if len ≥ 2^64 then
     panic! s!"ByteArray.readWithPadding: can not handle byte arrays of length {len}"
   else
     let read := source.readWithoutPadding addr len
-    read ++ ffi.ByteArray.zeroes ⟨len - read.size⟩
+    read ++ ⟨Array.replicate (len - read.size) 0⟩
 
 inductive 𝕋 where
   | 𝔹 : ByteArray → 𝕋
