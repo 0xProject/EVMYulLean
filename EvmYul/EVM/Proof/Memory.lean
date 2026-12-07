@@ -107,52 +107,11 @@ supplies that link and restates the results above one layer up — in particular
 
 set_option autoImplicit false
 
-namespace ffi.ByteArray
-
-/-- `zeroes` is `Array.replicate` behind an `@[extern]`, so it has the requested size. Stated
-against `USize.toNat` rather than a specific `Nat`-cast spelling of the argument, so callers with
-differently normalized `USize` padding lengths can rewrite with it. -/
-@[simp] theorem size_zeroes (u : USize) : (ffi.ByteArray.zeroes u).size = u.toNat := by
-  simp [ffi.ByteArray.zeroes, ByteArray.size]
-
-/-- Padding by zero bytes is padding by nothing. -/
-theorem zeroes_eq_empty {u : USize} (h : u.toNat = 0) :
-    ffi.ByteArray.zeroes u = ByteArray.empty := by
-  ext1; simp [ffi.ByteArray.zeroes, h]
-
-/-- Recover `n` from a `USize` cast when `n < 2 ^ System.Platform.numBits`. -/
-theorem toNat_natCast_of_lt (n : ℕ) (h : n < 2 ^ System.Platform.numBits) :
-    ({ toBitVec := (n : BitVec System.Platform.numBits) } : USize).toNat = n := by
-  simp only [USize.toNat, BitVec.natCast_eq_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-/-- Recover `32 - n` from a `USize` subtraction when `n ≤ 32`. -/
-theorem toNat_usizeSub_of_le (n : ℕ) (h : n ≤ 32) :
-    ({ toBitVec := (32 : BitVec System.Platform.numBits)
-        - (n : BitVec System.Platform.numBits) } : USize).toNat = 32 - n := by
-  have hw : 32 < 2 ^ System.Platform.numBits := by
-    rcases System.Platform.numBits_eq with h' | h' <;> rw [h'] <;> omega
-  have hn : n < 2 ^ System.Platform.numBits := by omega
-  have h32 : (32 : BitVec System.Platform.numBits).toNat = 32 := by
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw]
-  simp only [USize.toNat, BitVec.toNat_sub, BitVec.natCast_eq_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hn, h32]
-  rw [show 2 ^ System.Platform.numBits - n + 32
-        = 2 ^ System.Platform.numBits + (32 - n) from by omega,
-      Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-
-end ffi.ByteArray
-
 namespace ByteArray
 
 @[simp] theorem self_append_empty (b : ByteArray) : b ++ ByteArray.empty = b := by ext1; simp
 
 @[simp] theorem empty_append_self (b : ByteArray) : ByteArray.empty ++ b = b := by ext1; simp
-
-/-- Appending zero padding is a no-op. Phrased on `USize.toNat` so that `simp` discharges it
-regardless of how the padding length was spelled. -/
-theorem append_zeroes {b : ByteArray} {u : USize} (h : u.toNat = 0) :
-    b ++ ffi.ByteArray.zeroes u = b := by
-  rw [ffi.ByteArray.zeroes_eq_empty h, self_append_empty]
 
 /-! ## Splicing
 
