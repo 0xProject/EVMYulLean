@@ -25,6 +25,7 @@ import EvmYul.Maps.StorageMap
 
 import EvmYul.State.Account
 import EvmYul.State.AccountOps
+import EvmYul.SpongeHash.Keccak256
 
 namespace EvmYul
 
@@ -85,7 +86,7 @@ def L_S (σ : PersistentAccountMap .EVM) : Array (ByteArray × ByteArray) :=
     .empty
  where
   p (addr : AccountAddress) (acc : PersistentAccountState .EVM) : ByteArray × ByteArray :=
-    (ffi.KEC addr.toByteArray, rlp acc)
+    (EvmYul.SpongeHash.Keccak256.keccak256 addr.toByteArray, rlp acc)
   rlp (acc : PersistentAccountState .EVM) :=
     Option.get! <|
       RLP <|

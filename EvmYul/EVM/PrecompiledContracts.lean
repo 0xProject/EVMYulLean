@@ -15,6 +15,7 @@ import EvmYul.BN_MUL
 import EvmYul.SNARKV
 import EvmYul.BLAKE2_F
 import EvmYul.PointEval
+import EvmYul.SpongeHash.Keccak256
 
 import EvmYul.FFI.ffi
 
@@ -47,7 +48,7 @@ def Ξ_ECREC
       else
         match ECDSARECOVER h ⟨#[.ofNat v' - 27]⟩ r s with
           | .ok s =>
-              ffi.ByteArray.zeroes ⟨12⟩ ++ (ffi.KEC s).extract 12 32
+              ffi.ByteArray.zeroes ⟨12⟩ ++ (EvmYul.SpongeHash.Keccak256.keccak256 s).extract 12 32
           | .error e =>
             dbg_trace s!"Ξ_ECREC failed: {e}"
             .empty

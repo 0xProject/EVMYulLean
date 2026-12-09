@@ -69,6 +69,7 @@ import EvmYul.Yul.Wheels
 import EvmYul.Yul.YulNotation
 
 import EvmYul.SpongeHash.Keccak256
+import EvmYul.SpongeHash.Keccak256Proof
 
 import EvmYul.Specs.UInt256BitVecBridge
 import EvmYul.Specs.PureKeccak256

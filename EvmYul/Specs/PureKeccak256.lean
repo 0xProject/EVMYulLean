@@ -1,83 +1,125 @@
-import EvmYul.UInt256
-import EvmYul.FFI.ffi
+import EvmYul.SpongeHash.Keccak256Proof
+
+/-!
+# Pure Keccak-256 Specification & FIPS 202 Equivalence
+
+States the machine-checked equivalence of `EvmYul.SpongeHash.Keccak256.keccak256`
+with NIST FIPS 202 `KECCAK[512](M, 256)` (`Keccak256.Spec.keccak256`), along with
+memory-slice specifications and concrete test vectors verified by kernel `rfl`.
+-/
 
 namespace EvmYul
 
 namespace Specs
 
-/-- Selectable Keccak-256 execution backend: pure kernel-reducible specification vs runtime C FFI. -/
-inductive HashBackend where
-  | PureKernel
-  | RuntimeFFI
-  deriving DecidableEq, Repr, BEq, Inhabited
+/-- `EvmYul.SpongeHash.Keccak256.keccak256` matches NIST FIPS 202 `KECCAK[512](M, 256)`
+    on all `ByteArray` inputs. -/
+theorem keccak256_eq_fips202 (msg : ByteArray) :
+    EvmYul.SpongeHash.Keccak256.keccak256 msg =
+      ⟨⟨Keccak256.Spec.keccak256 msg.data.toList⟩⟩ :=
+  EvmYul.SpongeHash.Keccak256.keccak256_eq_fips202 msg
 
-/-- Keccak-256 sponge rate in bytes (`1088 / 8 = 136`). -/
-def rateBytes : ℕ := 136
-
-/-- Keccak-256 digest size in bytes (`256 / 8 = 32`). -/
-def digestBytes : ℕ := 32
-
-/-- Keccak-f[1600] 24 round constants. -/
-def roundConstants : List UInt64 :=
-  [ 0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000
-  , 0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009
-  , 0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a
-  , 0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003
-  , 0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a
-  , 0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008
-  ]
-
-/-- 64-bit left circular rotation (`rotl64`). -/
-def rotl64 (x : UInt64) (n : UInt64) : UInt64 :=
-  let s := n % 64
-  if s == 0 then x else (x <<< s) ||| (x >>> (64 - s))
+/-- `EvmYul.SpongeHash.Keccak256.keccak256` always returns a 32-byte digest. -/
+theorem keccak256_size (msg : ByteArray) :
+    (EvmYul.SpongeHash.Keccak256.keccak256 msg).size = 32 :=
+  EvmYul.SpongeHash.Keccak256.keccak256_size msg
 
 /-- Extract the memory slice `[offset, offset + size)` hashed by `KECCAK256` (`0x20`).
     When `size = 0`, EVM `KECCAK256` hashes `ByteArray.empty` without reading memory. -/
-def extractKeccakMemorySlice (mem : ByteArray) (offset size : ℕ) : ByteArray :=
+def extractKeccakMemorySlice (mem : ByteArray) (offset size : Nat) : ByteArray :=
   if size = 0 then ByteArray.empty else mem.extract offset (offset + size)
 
 /-- Total, pure specification of EVM `KECCAK256` over a memory slice parameterized by a digest function. -/
-def evalKeccak256SliceWith (hashFn : ByteArray → ByteArray) (mem : ByteArray) (offset size : ℕ) : ByteArray :=
+def evalKeccak256SliceWith (hashFn : ByteArray → ByteArray) (mem : ByteArray) (offset size : Nat) : ByteArray :=
   hashFn (extractKeccakMemorySlice mem offset size)
 
-/-- Runtime FFI-backed `KECCAK256` slice evaluation (`ffi.KEC`). -/
-def keccak256MemorySliceFFI (mem : ByteArray) (offset size : ℕ) : ByteArray :=
-  evalKeccak256SliceWith ffi.KEC mem offset size
+/-- Pure kernel-reducible `KECCAK256` slice evaluation. -/
+def keccak256MemorySlice (mem : ByteArray) (offset size : Nat) : ByteArray :=
+  evalKeccak256SliceWith EvmYul.SpongeHash.Keccak256.keccak256 mem offset size
 
-/-- Theorem 1: For `size = 0`, `extractKeccakMemorySlice` always returns `ByteArray.empty`
+/-- For `size = 0`, `extractKeccakMemorySlice` returns `ByteArray.empty`
     independently of `mem` and `offset`. -/
-theorem extractKeccakMemorySlice_zero_size (mem : ByteArray) (offset : ℕ) :
-    extractKeccakMemorySlice mem offset 0 = ByteArray.empty := by
+theorem extractKeccakMemorySlice_zero_size (mem : ByteArray) (offset : Nat) :
+    extractKeccakMemorySlice mem offset 0 = ByteArray.empty :=
   rfl
 
-/-- Theorem 2: For `size = 0`, any hash backend `hashFn` evaluates `evalKeccak256SliceWith`
+/-- For `size = 0`, any hash function `hashFn` evaluates `evalKeccak256SliceWith`
     to `hashFn ByteArray.empty` regardless of `mem` and `offset`. -/
-theorem evalKeccak256SliceWith_zero_size (hashFn : ByteArray → ByteArray) (mem₁ mem₂ : ByteArray) (off₁ off₂ : ℕ) :
-    evalKeccak256SliceWith hashFn mem₁ off₁ 0 = evalKeccak256SliceWith hashFn mem₂ off₂ 0 := by
+theorem evalKeccak256SliceWith_zero_size
+    (hashFn : ByteArray → ByteArray) (mem₁ mem₂ : ByteArray) (off₁ off₂ : Nat) :
+    evalKeccak256SliceWith hashFn mem₁ off₁ 0 = evalKeccak256SliceWith hashFn mem₂ off₂ 0 :=
   rfl
 
-/-- Theorem 3: If a pure kernel hash function `pureHash` agrees with `ffi.KEC` on all `ByteArray` inputs,
-    then their memory-slice `KECCAK256` evaluations are extensionally equal for all `(mem, offset, size)`. -/
-theorem evalKeccak256SliceWith_backend_equiv
-    (pureHash : ByteArray → ByteArray)
-    (hAgree : ∀ msg : ByteArray, pureHash msg = ffi.KEC msg)
-    (mem : ByteArray) (offset size : ℕ) :
-    evalKeccak256SliceWith pureHash mem offset size = keccak256MemorySliceFFI mem offset size := by
-  unfold keccak256MemorySliceFFI evalKeccak256SliceWith
-  exact hAgree (extractKeccakMemorySlice mem offset size)
+/-- `keccak256MemorySlice` matches FIPS 202 `KECCAK[512](M, 256)` on the extracted slice. -/
+theorem keccak256MemorySlice_eq_fips202 (mem : ByteArray) (offset size : Nat) :
+    keccak256MemorySlice mem offset size =
+      ⟨⟨Keccak256.Spec.keccak256 (extractKeccakMemorySlice mem offset size).data.toList⟩⟩ :=
+  keccak256_eq_fips202 (extractKeccakMemorySlice mem offset size)
 
-/-- Theorem 4: Keccak-f[1600] defines exactly 24 round constants. -/
-theorem roundConstants_length : roundConstants.length = 24 := by
+/-- Keccak-f[1600] defines 24 round constants. -/
+theorem roundConstants_length : EvmYul.SpongeHash.Keccak256.roundConstants.length = 24 :=
   rfl
 
-/-- Theorem 5: Keccak-256 rate (`136` bytes = `1088` bits) plus capacity (`64` bytes = `512` bits)
+/-- Keccak-256 rate (`136` bytes = `1088` bits) plus capacity (`64` bytes = `512` bits)
     equals the 200-byte (`1600`-bit) state width. -/
-theorem rate_plus_capacity_bytes : rateBytes + 2 * digestBytes = 200 := by
+theorem rate_plus_capacity_bytes :
+    EvmYul.SpongeHash.Keccak256.rateBytes + 2 * EvmYul.SpongeHash.Keccak256.digestBytes = 200 :=
   rfl
 
-/-- Theorem 6: `rotl64 x 0 = x` for every 64-bit lane word `x`. -/
-theorem rotl64_zero (x : UInt64) : rotl64 x 0 = x := by
+/-! ## Concrete Keccak-256 test vectors (verified by kernel `rfl`) -/
+
+/-- Empty input `""`. -/
+theorem keccak256_test_empty :
+    EvmYul.SpongeHash.Keccak256.keccak256 ByteArray.empty =
+      ⟨#[0xc5, 0xd2, 0x46, 0x01, 0x86, 0xf7, 0x23, 0x3c,
+         0x92, 0x7e, 0x7d, 0xb2, 0xdc, 0xc7, 0x03, 0xc0,
+         0xe5, 0x00, 0xb6, 0x53, 0xca, 0x82, 0x27, 0x3b,
+         0x7b, 0xfa, 0xd8, 0x04, 0x5d, 0x85, 0xa4, 0x70]⟩ :=
+  rfl
+
+/-- Short ASCII input `"abc"`. -/
+theorem keccak256_test_abc :
+    EvmYul.SpongeHash.Keccak256.keccak256 "abc".toUTF8 =
+      ⟨#[0x4e, 0x03, 0x65, 0x7a, 0xea, 0x45, 0xa9, 0x4f,
+         0xc7, 0xd4, 0x7b, 0xa8, 0x26, 0xc8, 0xd6, 0x67,
+         0xc0, 0xd1, 0xe6, 0xe3, 0x3a, 0x64, 0xa0, 0x36,
+         0xec, 0x44, 0xf5, 0x8f, 0xa1, 0x2d, 0x6c, 0x45]⟩ :=
+  rfl
+
+/-- ERC-7201 / domain-separator string `"OrderTree.contiguous_4k"`. -/
+theorem keccak256_test_order_tree :
+    EvmYul.SpongeHash.Keccak256.keccak256 "OrderTree.contiguous_4k".toUTF8 =
+      ⟨#[0xc4, 0x64, 0x82, 0xe2, 0xd9, 0x13, 0x3a, 0xe9,
+         0xf4, 0x70, 0xff, 0xfb, 0x12, 0xbb, 0xdb, 0xcc,
+         0xf0, 0xf2, 0x80, 0x05, 0x04, 0x50, 0x21, 0xd9,
+         0x84, 0x84, 0x41, 0x79, 0x88, 0xb2, 0xb6, 0x48]⟩ :=
+  rfl
+
+/-- Rate boundary minus one: 135 `'a'` (`0x61`) bytes (single-byte `0x81` pad). -/
+theorem keccak256_test_135_a :
+    EvmYul.SpongeHash.Keccak256.keccak256 ⟨Array.replicate 135 0x61⟩ =
+      ⟨#[0x34, 0x36, 0x7d, 0xc2, 0x48, 0xbb, 0xd8, 0x32,
+         0xf4, 0xe3, 0xe6, 0x9d, 0xfa, 0xac, 0x2f, 0x92,
+         0x63, 0x8b, 0xd0, 0xbb, 0xd1, 0x8f, 0x29, 0x12,
+         0xba, 0x4e, 0xf4, 0x54, 0x91, 0x9c, 0xf4, 0x46]⟩ :=
+  rfl
+
+/-- Exact rate boundary: 136 `'a'` (`0x61`) bytes (two absorbed blocks). -/
+theorem keccak256_test_136_a :
+    EvmYul.SpongeHash.Keccak256.keccak256 ⟨Array.replicate 136 0x61⟩ =
+      ⟨#[0xa6, 0xc4, 0xd4, 0x03, 0x27, 0x9f, 0xe3, 0xe0,
+         0xaf, 0x03, 0x72, 0x9c, 0xaa, 0xda, 0x83, 0x74,
+         0xb5, 0xca, 0x54, 0xd8, 0x06, 0x53, 0x29, 0xa3,
+         0xeb, 0xca, 0xeb, 0x4b, 0x60, 0xaa, 0x38, 0x6e]⟩ :=
+  rfl
+
+/-- Multi-block input: 200 bytes `[0, 1, ..., 199]`. -/
+theorem keccak256_test_200_bytes :
+    EvmYul.SpongeHash.Keccak256.keccak256 ⟨⟨(List.range 200).map UInt8.ofNat⟩⟩ =
+      ⟨#[0xbf, 0xb0, 0xaa, 0x97, 0x86, 0x3e, 0x79, 0x79,
+         0x43, 0xcf, 0x7c, 0x33, 0xbb, 0x7e, 0x88, 0x0b,
+         0xb4, 0x54, 0x3f, 0x3d, 0x27, 0x03, 0xc0, 0x92,
+         0x3c, 0x69, 0x01, 0xc2, 0xaf, 0x57, 0xb8, 0x90]⟩ :=
   rfl
 
 end Specs
