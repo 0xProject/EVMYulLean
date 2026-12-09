@@ -133,6 +133,7 @@ partial def translateIdent (idn : TSyntax `ident) : TSyntax `term :=
   Syntax.mkStrLit idn.getId.lastComponentAsString
 
 def parseFunction : String → PrimOp ⊕ Identifier
+  | "stop" => .inl .STOP
   | "add" => .inl .ADD
   | "sub" => .inl .SUB
   | "mul" => .inl .MUL
@@ -179,29 +180,41 @@ def parseFunction : String → PrimOp ⊕ Identifier
   | "blockhash" => .inl .BLOCKHASH
   | "coinbase" => .inl .COINBASE
   | "timestamp" => .inl .TIMESTAMP
+  | "number" => .inl .NUMBER
+  | "prevrandao" => .inl .PREVRANDAO
   | "gaslimit" => .inl .GASLIMIT
   | "chainid" => .inl .CHAINID
   | "selfbalance" => .inl .SELFBALANCE
+  | "basefee" => .inl .BASEFEE
+  | "blobhash" => .inl .BLOBHASH
+  | "blobbasefee" => .inl .BLOBBASEFEE
   | "mload" => .inl .MLOAD
   | "mstore" => .inl .MSTORE
+  | "mstore8" => .inl .MSTORE8
   | "sload" => .inl .SLOAD
   | "sstore" => .inl .SSTORE
+  | "tload" => .inl .TLOAD
+  | "tstore" => .inl .TSTORE
+  | "mcopy" => .inl .MCOPY
   | "msize" => .inl .MSIZE
   | "gas" => .inl .GAS
   | "pop" => .inl .POP
+  | "create" => .inl .CREATE
+  | "create2" => .inl .CREATE2
   | "revert" => .inl .REVERT
   | "return" => .inl .RETURN
+  | "invalid" => .inl .INVALID
+  | "selfdestruct" => .inl .SELFDESTRUCT
   | "call" => .inl .CALL
   | "staticcall" => .inl .STATICCALL
   | "delegatecall" => .inl .DELEGATECALL
   | "callcode" => .inl .CALLCODE
   -- | "loadimmutable" => .inl  .LOADI
-  -- | "log0" => .inl .LOG0
+  | "log0" => .inl .LOG0
   | "log1" => .inl .LOG1
   | "log2" => .inl .LOG2
   | "log3" => .inl .LOG3
   | "log4" => .inl .LOG4
-  | "number" => .inl .NUMBER
   | userF => .inr userF
 
 partial def translateExpr (expr : TSyntax `expr) : TermElabM Term :=
@@ -481,6 +494,20 @@ example : <s {
 example : << true >> = Expr.Lit (.ofNat 1) := rfl
 example : << false >> = Expr.Lit (.ofNat 0) := rfl
 example : << clz(x) >> = Expr.Call (Sum.inl (.CompBit .CLZ)) [Expr.Var "x"] := rfl
+example : <s stop() > = Stmt.ExprStmtCall (.Call (Sum.inl .STOP) []) := rfl
+example : <s invalid() > = Stmt.ExprStmtCall (.Call (Sum.inl .INVALID) []) := rfl
+example : << basefee() >> = Expr.Call (Sum.inl .BASEFEE) [] := rfl
+example : << prevrandao() >> = Expr.Call (Sum.inl .PREVRANDAO) [] := rfl
+example : << blobhash(0) >> = Expr.Call (Sum.inl .BLOBHASH) [Expr.Lit ⟨0⟩] := rfl
+example : << blobbasefee() >> = Expr.Call (Sum.inl .BLOBBASEFEE) [] := rfl
+example : <s mstore8(0, 1) > = Stmt.ExprStmtCall (.Call (Sum.inl .MSTORE8) [Expr.Lit ⟨0⟩, Expr.Lit ⟨1⟩]) := rfl
+example : << tload(0) >> = Expr.Call (Sum.inl .TLOAD) [Expr.Lit ⟨0⟩] := rfl
+example : <s tstore(0, 1) > = Stmt.ExprStmtCall (.Call (Sum.inl .TSTORE) [Expr.Lit ⟨0⟩, Expr.Lit ⟨1⟩]) := rfl
+example : <s mcopy(0, 32, 32) > = Stmt.ExprStmtCall (.Call (Sum.inl .MCOPY) [Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩, Expr.Lit ⟨32⟩]) := rfl
+example : <s log0(0, 32) > = Stmt.ExprStmtCall (.Call (Sum.inl .LOG0) [Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩]) := rfl
+example : << create(0, 0, 32) >> = Expr.Call (Sum.inl .CREATE) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩] := rfl
+example : << create2(0, 0, 32, 0) >> = Expr.Call (Sum.inl .CREATE2) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩, Expr.Lit ⟨0⟩] := rfl
+example : <s selfdestruct(0) > = Stmt.ExprStmtCall (.Call (Sum.inl .SELFDESTRUCT) [Expr.Lit ⟨0⟩]) := rfl
 example : <s
   switch a
   case true { leave }
