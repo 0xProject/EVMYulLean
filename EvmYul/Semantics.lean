@@ -17,8 +17,6 @@ import EvmYul.StateOps
 import EvmYul.SharedStateOps
 import EvmYul.MachineStateOps
 
-import EvmYul.SpongeHash.Keccak256
-
 --
 
 import Mathlib.Data.BitVec
@@ -76,7 +74,10 @@ private abbrev Transformer : OperationType → Type
 private def dispatchInvalid (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => λ _ ↦ .error .InvalidInstruction
-    | .Yul => λ _ _ ↦ .error Yul.Exception.InvalidInstruction
+    | .Yul => λ _ lits ↦
+      match lits with
+        | [] => .error Yul.Exception.InvalidInstruction
+        | _ => .error .InvalidArguments
 
 private def dispatchUnary (τ : OperationType) : Primop.Unary → Transformer τ :=
   match τ with
@@ -226,7 +227,12 @@ def step {τ : OperationType} (op : Operation τ) (arg : Option (UInt256 × Nat)
     | τ, .STOP =>
       match τ with
         | .EVM => λ evmState ↦ .ok <| {evmState with toMachineState := evmState.toMachineState.setReturnData .empty}
-        | .Yul => λ yulState _ ↦ .error (Yul.Exception.YulHalt yulState ⟨0⟩)
+        | .Yul => λ yulState lits ↦
+          match lits with
+            | [] =>
+              let mState' := (yulState.toMachineState.setReturnData .empty).setHReturn .empty
+              .error (Yul.Exception.YulHalt (yulState.setMachineState mState') ⟨0⟩)
+            | _ => .error .InvalidArguments
     | τ, .ADD =>
       dispatchBinary τ UInt256.add
     | τ, .MUL =>

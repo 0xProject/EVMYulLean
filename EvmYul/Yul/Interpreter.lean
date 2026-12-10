@@ -96,7 +96,7 @@ def finishChildCallRevert (s₀ : State) (outOffset outSize : UInt256) (data : B
 /-- Unified child message-call outcome handler across `.CALL`, `.STATICCALL`, `.CALLCODE`, and `.DELEGATECALL`:
     - normal completion or `.YulHalt` restores parent environment via `finishChildCallSuccess` and returns `1`,
     - child `.Revert data` rolls back world state to `s₀`, exposes `data` via `finishChildCallRevert`, and returns `0`,
-    - child `.StaticModeViolation` rolls back world state to `s₀`, with empty returndata, and returns `0`. -/
+    - child `.StaticModeViolation` or `.InvalidInstruction` rolls back world state to `s₀`, with empty returndata, and returns `0`. -/
 def finishChildCallOutcome {α : Type}
     (s₀ : State) (varstore : VarStore) (outOffset outSize : UInt256)
     (res : Except Yul.Exception (State × α)) :
@@ -106,7 +106,7 @@ def finishChildCallOutcome {α : Type}
     finishChildCallSuccess s₀ s₂ varstore outOffset outSize
   | .error (.Revert data) =>
     finishChildCallRevert s₀ outOffset outSize data
-  | .error .StaticModeViolation =>
+  | .error .StaticModeViolation | .error .InvalidInstruction =>
     buildContractCallEmptyReturnState s₀ .none ⟨0⟩
   | .error e => .error e
 
@@ -573,6 +573,14 @@ theorem finishChildCallOutcome_staticViolation_rolls_back {α : Type}
     (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore) (outOffset outSize : UInt256) :
     finishChildCallOutcome (.Ok shared₀ varstore) varstore outOffset outSize
       (.error .StaticModeViolation : Except Yul.Exception (State × α)) =
+    .ok (.Ok { shared₀ with H_return := ByteArray.empty, returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
+  rfl
+
+/-- Child `.InvalidInstruction` in `finishChildCallOutcome` rolls back world state to `s₀` and pushes `0`. -/
+theorem finishChildCallOutcome_invalidInstruction_rolls_back {α : Type}
+    (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore) (outOffset outSize : UInt256) :
+    finishChildCallOutcome (.Ok shared₀ varstore) varstore outOffset outSize
+      (.error .InvalidInstruction : Except Yul.Exception (State × α)) =
     .ok (.Ok { shared₀ with H_return := ByteArray.empty, returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
   rfl
 

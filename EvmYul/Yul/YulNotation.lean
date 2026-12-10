@@ -199,12 +199,9 @@ def parseFunction : String → PrimOp ⊕ Identifier
   | "msize" => .inl .MSIZE
   | "gas" => .inl .GAS
   | "pop" => .inl .POP
-  | "create" => .inl .CREATE
-  | "create2" => .inl .CREATE2
   | "revert" => .inl .REVERT
   | "return" => .inl .RETURN
   | "invalid" => .inl .INVALID
-  | "selfdestruct" => .inl .SELFDESTRUCT
   | "call" => .inl .CALL
   | "staticcall" => .inl .STATICCALL
   | "delegatecall" => .inl .DELEGATECALL
@@ -505,9 +502,6 @@ example : << tload(0) >> = Expr.Call (Sum.inl .TLOAD) [Expr.Lit ⟨0⟩] := rfl
 example : <s tstore(0, 1) > = Stmt.ExprStmtCall (.Call (Sum.inl .TSTORE) [Expr.Lit ⟨0⟩, Expr.Lit ⟨1⟩]) := rfl
 example : <s mcopy(0, 32, 32) > = Stmt.ExprStmtCall (.Call (Sum.inl .MCOPY) [Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩, Expr.Lit ⟨32⟩]) := rfl
 example : <s log0(0, 32) > = Stmt.ExprStmtCall (.Call (Sum.inl .LOG0) [Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩]) := rfl
-example : << create(0, 0, 32) >> = Expr.Call (Sum.inl .CREATE) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩] := rfl
-example : << create2(0, 0, 32, 0) >> = Expr.Call (Sum.inl .CREATE2) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩, Expr.Lit ⟨0⟩] := rfl
-example : <s selfdestruct(0) > = Stmt.ExprStmtCall (.Call (Sum.inl .SELFDESTRUCT) [Expr.Lit ⟨0⟩]) := rfl
 example : <s
   switch a
   case true { leave }
