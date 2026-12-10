@@ -14,7 +14,7 @@ little-endian lanes, and read the digest from lanes 0–3.
 `absorb_add` splits absorption at a block boundary.
 -/
 
-namespace Keccak256
+namespace EvmYul.SpongeHash.Fips202
 
 /-- Little-endian 64-bit word of bytes `m k, …, m (k+7)`. -/
 def le64 (m : Nat → UInt8) (k : Nat) : BitVec 64 :=
@@ -261,4 +261,4 @@ theorem absorb_add (P : Nat → UInt8) (s : Lanes) (m n : Nat) :
     simp only [block, le64]
     congr 1 <;> simp only [Nat.mul_add, Nat.add_assoc]
 
-end Keccak256
+end EvmYul.SpongeHash.Fips202

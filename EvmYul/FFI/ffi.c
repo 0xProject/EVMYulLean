@@ -2,14 +2,12 @@
 #include <string.h>
 #include "lean/lean.h"
 #include "sha-256.h"
-#include <stdio.h>
 #include <stdbool.h> 
 
 #define SHA256_OUTPUT_SIZE 32
 
 // #define BLAKE2B_OUTPUT_SIZE 64
 #define BLAKE2B_COMPRESS_SIZE 8
-#define BLAKE2B_KEY_LENGTH    8
 
 extern lean_obj_res sha256(b_lean_obj_arg input, size_t len) {
   uint8_t hash[SHA256_OUTPUT_SIZE];

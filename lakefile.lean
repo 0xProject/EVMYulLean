@@ -16,9 +16,6 @@ def cloneWithCache (pkg : NPackage __name__) (dirname url : String) : FetchM (Jo
 
 target cloneSha2 pkg : GitRepo := cloneWithCache pkg "sha2" "https://github.com/amosnier/sha-2.git"
 
-def hash256CDir (hash256repo : GitRepo) : FilePath :=
-  hash256repo.dir
-
 abbrev compiler := "cc"
 
 target ffi.o pkg : FilePath := do

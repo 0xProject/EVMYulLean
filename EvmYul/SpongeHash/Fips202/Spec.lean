@@ -22,7 +22,7 @@ Everything here favours fidelity to the document over efficiency. The one
 concession, in `keccakP`, is proved equal to the literal algorithm.
 -/
 
-namespace Keccak256.Spec
+namespace EvmYul.SpongeHash.Fips202.Spec
 
 /-- §3.1.1: the state array, `A x y z = A[x,y,z]`. -/
 abbrev State := Fin 5 → Fin 5 → Fin 64 → Bool
@@ -159,4 +159,4 @@ def b2h (S : List Bool) : List UInt8 :=
 def keccak256 (M : List UInt8) : List UInt8 :=
   b2h (keccak 512 (h2b M) 256)
 
-end Keccak256.Spec
+end EvmYul.SpongeHash.Fips202.Spec

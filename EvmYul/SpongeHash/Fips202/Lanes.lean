@@ -15,7 +15,7 @@ Lane `i = x + 5y` holds bits `A[x,y,0..63]`, bit `z` at position `z`
 `Spec.keccakP`.
 -/
 
-namespace Keccak256
+namespace EvmYul.SpongeHash.Fips202
 
 /-- The operations a round needs. -/
 structure Ops (α : Type) where
@@ -208,4 +208,4 @@ theorem toState_keccakF (a : Lanes) :
     rw [← toState_round _ _ (hl ir (List.mem_cons_self ..))]
     exact ih _ (fun j hj => hl j (List.mem_cons_of_mem _ hj))
 
-end Keccak256
+end EvmYul.SpongeHash.Fips202

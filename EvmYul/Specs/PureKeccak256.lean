@@ -1,11 +1,13 @@
 import EvmYul.SpongeHash.Keccak256Proof
+import EvmYul.MachineStateOps
 
 /-!
 # Pure Keccak-256 Specification & FIPS 202 Equivalence
 
 States the machine-checked equivalence of `EvmYul.SpongeHash.Keccak256.keccak256`
-with NIST FIPS 202 `KECCAK[512](M, 256)` (`Keccak256.Spec.keccak256`), along with
-memory-slice specifications and concrete test vectors verified by kernel `rfl`.
+with NIST FIPS 202 `KECCAK[512](M, 256)` (`EvmYul.SpongeHash.Fips202.Spec.keccak256`),
+along with memory-slice specifications connected to `MachineState.keccak256` and
+concrete test vectors verified by kernel `rfl`.
 -/
 
 namespace EvmYul
@@ -16,7 +18,7 @@ namespace Specs
     on all `ByteArray` inputs. -/
 theorem keccak256_eq_fips202 (msg : ByteArray) :
     EvmYul.SpongeHash.Keccak256.keccak256 msg =
-      ⟨⟨Keccak256.Spec.keccak256 msg.data.toList⟩⟩ :=
+      ⟨⟨EvmYul.SpongeHash.Fips202.Spec.keccak256 msg.data.toList⟩⟩ :=
   EvmYul.SpongeHash.Keccak256.keccak256_eq_fips202 msg
 
 /-- `EvmYul.SpongeHash.Keccak256.keccak256` always returns a 32-byte digest. -/
@@ -24,10 +26,27 @@ theorem keccak256_size (msg : ByteArray) :
     (EvmYul.SpongeHash.Keccak256.keccak256 msg).size = 32 :=
   EvmYul.SpongeHash.Keccak256.keccak256_size msg
 
-/-- Extract the memory slice `[offset, offset + size)` hashed by `KECCAK256` (`0x20`).
+/-- Extract the zero-padded memory slice `[offset, offset + size)` hashed by `KECCAK256` (`0x20`).
     When `size = 0`, EVM `KECCAK256` hashes `ByteArray.empty` without reading memory. -/
 def extractKeccakMemorySlice (mem : ByteArray) (offset size : Nat) : ByteArray :=
-  if size = 0 then ByteArray.empty else mem.extract offset (offset + size)
+  if size = 0 then ByteArray.empty else mem.readWithPadding offset size
+
+/-- `extractKeccakMemorySlice` agrees with `ByteArray.readWithPadding` for all sizes,
+    including `size = 0`. -/
+theorem extractKeccakMemorySlice_eq_readWithPadding (mem : ByteArray) (offset size : Nat) :
+    extractKeccakMemorySlice mem offset size = mem.readWithPadding offset size := by
+  by_cases h : size = 0
+  · subst h
+    have hread : mem.readWithoutPadding offset 0 = ByteArray.empty := by
+      unfold ByteArray.readWithoutPadding
+      split
+      · rfl
+      · rfl
+    change ByteArray.empty = mem.readWithPadding offset 0
+    unfold ByteArray.readWithPadding
+    rw [ite_eq_right (by decide : ¬ (0 ≥ 2 ^ 64)), hread]
+    rfl
+  · simp [extractKeccakMemorySlice, h]
 
 /-- Total, pure specification of EVM `KECCAK256` over a memory slice parameterized by a digest function. -/
 def evalKeccak256SliceWith (hashFn : ByteArray → ByteArray) (mem : ByteArray) (offset size : Nat) : ByteArray :=
@@ -53,18 +72,16 @@ theorem evalKeccak256SliceWith_zero_size
 /-- `keccak256MemorySlice` matches FIPS 202 `KECCAK[512](M, 256)` on the extracted slice. -/
 theorem keccak256MemorySlice_eq_fips202 (mem : ByteArray) (offset size : Nat) :
     keccak256MemorySlice mem offset size =
-      ⟨⟨Keccak256.Spec.keccak256 (extractKeccakMemorySlice mem offset size).data.toList⟩⟩ :=
+      ⟨⟨EvmYul.SpongeHash.Fips202.Spec.keccak256
+        (extractKeccakMemorySlice mem offset size).data.toList⟩⟩ :=
   keccak256_eq_fips202 (extractKeccakMemorySlice mem offset size)
 
-/-- Keccak-f[1600] defines 24 round constants. -/
-theorem roundConstants_length : EvmYul.SpongeHash.Keccak256.roundConstants.length = 24 :=
-  rfl
-
-/-- Keccak-256 rate (`136` bytes = `1088` bits) plus capacity (`64` bytes = `512` bits)
-    equals the 200-byte (`1600`-bit) state width. -/
-theorem rate_plus_capacity_bytes :
-    EvmYul.SpongeHash.Keccak256.rateBytes + 2 * EvmYul.SpongeHash.Keccak256.digestBytes = 200 :=
-  rfl
+/-- `MachineState.keccak256` produces the big-endian `UInt256` decoding of `keccak256MemorySlice`. -/
+theorem keccak256MemorySlice_eq_machineState (m : MachineState) (offset size : UInt256) :
+    (m.keccak256 offset size).1 =
+      UInt256.ofNat (fromByteArrayBigEndian (keccak256MemorySlice m.memory offset.toNat size.toNat)) := by
+  unfold MachineState.keccak256 keccak256MemorySlice evalKeccak256SliceWith
+  rw [extractKeccakMemorySlice_eq_readWithPadding]
 
 /-! ## Concrete Keccak-256 test vectors (verified by kernel `rfl`) -/
 
