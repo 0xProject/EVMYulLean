@@ -125,10 +125,6 @@ private theorem nat_xor_eq (x y : Nat) : Nat.xor x y = x ^^^ y := rfl
 private theorem nat_shl_eq (x k : Nat) : Nat.shiftLeft x k = x <<< k := rfl
 private theorem nat_shr_eq (x k : Nat) : Nat.shiftRight x k = x >>> k := rfl
 
-private theorem xor_lt_64 {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    Nat.xor x y < 2 ^ 64 :=
-  Nat.xor_lt_two_pow hx hy
-
 private theorem ofFin_eq_ofNat {v : Nat} (hv : v < 2 ^ 64) :
     (BitVec.ofFin ⟨v, hv⟩ : BitVec 64) = BitVec.ofNat 64 v := by
   apply BitVec.eq_of_toNat_eq
@@ -137,11 +133,6 @@ private theorem ofFin_eq_ofNat {v : Nat} (hv : v < 2 ^ 64) :
 private theorem ofNat_toFin_val (x : BitVec 64) : BitVec.ofNat 64 x.toFin.val = x := by
   apply BitVec.eq_of_toNat_eq
   simp
-
-private theorem testBit_mask64 (i : Nat) (hi : i < 64) :
-    (0xffffffffffffffff : Nat).testBit i = true := by
-  have h : ∀ j : Fin 64, (0xffffffffffffffff : Nat).testBit j.val = true := by decide
-  exact h ⟨i, hi⟩
 
 private theorem ofNat_xor (x y : Nat) :
     BitVec.ofNat 64 (Nat.xor x y) = BitVec.ofNat 64 x ^^^ BitVec.ofNat 64 y := by
@@ -187,15 +178,10 @@ private theorem ofNat_chiLaneNat (b0 b1 b2 : Nat) :
     hi, decide_true, Bool.true_and, Nat.testBit_xor, Nat.testBit_and,
     testBit_mask64 i hi, Bool.xor_true]
 
-private theorem rotl64Nat_lt_64 {x k : Nat} (hx : x < 2 ^ 64) : rotl64Nat x k < 2 ^ 64 :=
-  Nat.or_lt_two_pow
-    (Nat.lt_of_le_of_lt Nat.and_le_right (by decide : 0xffffffffffffffff < 2 ^ 64))
-    (Nat.lt_of_le_of_lt (Nat.shiftRight_le x (64 - k)) hx)
-
 private theorem xor5Nat_lt_64 {u0 u1 u2 u3 u4 : Nat}
     (h0 : u0 < 2 ^ 64) (h1 : u1 < 2 ^ 64) (h2 : u2 < 2 ^ 64) (h3 : u3 < 2 ^ 64) (h4 : u4 < 2 ^ 64) :
     xor5Nat u0 u1 u2 u3 u4 < 2 ^ 64 :=
-  xor_lt_64 (xor_lt_64 (xor_lt_64 h0 h1) (xor_lt_64 h2 h3)) h4
+  xor_lt64 (xor_lt64 (xor_lt64 h0 h1) (xor_lt64 h2 h3)) h4
 
 /-! ## One round and full 24-round `keccakF` -/
 
@@ -227,11 +213,11 @@ theorem toLanes_round (s : State25) (ir : Nat) :
   have hc2lt : c2 < 2 ^ 64 := xor5Nat_lt_64 s.a2.toFin.isLt s.a7.toFin.isLt s.a12.toFin.isLt s.a17.toFin.isLt s.a22.toFin.isLt
   have hc3lt : c3 < 2 ^ 64 := xor5Nat_lt_64 s.a3.toFin.isLt s.a8.toFin.isLt s.a13.toFin.isLt s.a18.toFin.isLt s.a23.toFin.isLt
   have hc4lt : c4 < 2 ^ 64 := xor5Nat_lt_64 s.a4.toFin.isLt s.a9.toFin.isLt s.a14.toFin.isLt s.a19.toFin.isLt s.a24.toFin.isLt
-  have hd0lt : d0 < 2 ^ 64 := xor_lt_64 hc4lt (rotl64Nat_lt_64 hc1lt)
-  have hd1lt : d1 < 2 ^ 64 := xor_lt_64 hc0lt (rotl64Nat_lt_64 hc2lt)
-  have hd2lt : d2 < 2 ^ 64 := xor_lt_64 hc1lt (rotl64Nat_lt_64 hc3lt)
-  have hd3lt : d3 < 2 ^ 64 := xor_lt_64 hc2lt (rotl64Nat_lt_64 hc4lt)
-  have hd4lt : d4 < 2 ^ 64 := xor_lt_64 hc3lt (rotl64Nat_lt_64 hc0lt)
+  have hd0lt : d0 < 2 ^ 64 := xor_lt64 hc4lt (rotl64Nat_lt hc1lt)
+  have hd1lt : d1 < 2 ^ 64 := xor_lt64 hc0lt (rotl64Nat_lt hc2lt)
+  have hd2lt : d2 < 2 ^ 64 := xor_lt64 hc1lt (rotl64Nat_lt hc3lt)
+  have hd3lt : d3 < 2 ^ 64 := xor_lt64 hc2lt (rotl64Nat_lt hc4lt)
+  have hd4lt : d4 < 2 ^ 64 := xor_lt64 hc3lt (rotl64Nat_lt hc0lt)
   let P := Fips202.piG (Fips202.rhoG Fips202.bv (Fips202.thetaG Fips202.bv s.toLanes))
   have hc0 : BitVec.ofNat 64 c0 = Fips202.parity Fips202.bv s.toLanes 0 := by
     simp only [c0, a0, a5, a10, a15, a20, ofNat_xor5Nat, ofNat_toFin_val]; rfl
@@ -256,76 +242,76 @@ theorem toLanes_round (s : State25) (ir : Nat) :
   have hb0  : BitVec.ofNat 64 (Nat.xor a0 d0) = P 0 := by
     simp only [a0, ofNat_xor, ofNat_toFin_val, hd0]; rfl
   have hb1  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a6 d1) 44) = P 1 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a6.toFin.isLt hd1lt) 44 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a6.toFin.isLt hd1lt) 44 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd1]; rfl
   have hb2  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a12 d2) 43) = P 2 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a12.toFin.isLt hd2lt) 43 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a12.toFin.isLt hd2lt) 43 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd2]; rfl
   have hb3  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a18 d3) 21) = P 3 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a18.toFin.isLt hd3lt) 21 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a18.toFin.isLt hd3lt) 21 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd3]; rfl
   have hb4  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a24 d4) 14) = P 4 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a24.toFin.isLt hd4lt) 14 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a24.toFin.isLt hd4lt) 14 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd4]; rfl
   have hb5  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a3 d3) 28) = P 5 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a3.toFin.isLt hd3lt) 28 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a3.toFin.isLt hd3lt) 28 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd3]; rfl
   have hb6  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a9 d4) 20) = P 6 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a9.toFin.isLt hd4lt) 20 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a9.toFin.isLt hd4lt) 20 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd4]; rfl
   have hb7  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a10 d0) 3) = P 7 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a10.toFin.isLt hd0lt) 3 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a10.toFin.isLt hd0lt) 3 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd0]; rfl
   have hb8  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a16 d1) 45) = P 8 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a16.toFin.isLt hd1lt) 45 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a16.toFin.isLt hd1lt) 45 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd1]; rfl
   have hb9  : BitVec.ofNat 64 (rotl64Nat (Nat.xor a22 d2) 61) = P 9 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a22.toFin.isLt hd2lt) 61 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a22.toFin.isLt hd2lt) 61 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd2]; rfl
   have hb10 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a1 d1) 1) = P 10 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a1.toFin.isLt hd1lt) 1 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a1.toFin.isLt hd1lt) 1 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd1]; rfl
   have hb11 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a7 d2) 6) = P 11 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a7.toFin.isLt hd2lt) 6 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a7.toFin.isLt hd2lt) 6 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd2]; rfl
   have hb12 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a13 d3) 25) = P 12 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a13.toFin.isLt hd3lt) 25 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a13.toFin.isLt hd3lt) 25 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd3]; rfl
   have hb13 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a19 d4) 8) = P 13 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a19.toFin.isLt hd4lt) 8 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a19.toFin.isLt hd4lt) 8 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd4]; rfl
   have hb14 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a20 d0) 18) = P 14 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a20.toFin.isLt hd0lt) 18 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a20.toFin.isLt hd0lt) 18 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd0]; rfl
   have hb15 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a4 d4) 27) = P 15 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a4.toFin.isLt hd4lt) 27 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a4.toFin.isLt hd4lt) 27 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd4]; rfl
   have hb16 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a5 d0) 36) = P 16 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a5.toFin.isLt hd0lt) 36 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a5.toFin.isLt hd0lt) 36 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd0]; rfl
   have hb17 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a11 d1) 10) = P 17 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a11.toFin.isLt hd1lt) 10 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a11.toFin.isLt hd1lt) 10 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd1]; rfl
   have hb18 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a17 d2) 15) = P 18 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a17.toFin.isLt hd2lt) 15 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a17.toFin.isLt hd2lt) 15 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd2]; rfl
   have hb19 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a23 d3) 56) = P 19 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a23.toFin.isLt hd3lt) 56 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a23.toFin.isLt hd3lt) 56 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd3]; rfl
   have hb20 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a2 d2) 62) = P 20 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a2.toFin.isLt hd2lt) 62 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a2.toFin.isLt hd2lt) 62 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd2]; rfl
   have hb21 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a8 d3) 55) = P 21 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a8.toFin.isLt hd3lt) 55 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a8.toFin.isLt hd3lt) 55 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd3]; rfl
   have hb22 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a14 d4) 39) = P 22 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a14.toFin.isLt hd4lt) 39 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a14.toFin.isLt hd4lt) 39 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd4]; rfl
   have hb23 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a15 d0) 41) = P 23 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a15.toFin.isLt hd0lt) 41 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a15.toFin.isLt hd0lt) 41 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd0]; rfl
   have hb24 : BitVec.ofNat 64 (rotl64Nat (Nat.xor a21 d1) 2) = P 24 := by
-    rw [ofNat_rotl64Nat (xor_lt_64 s.a21.toFin.isLt hd1lt) 2 (by decide) (by decide),
+    rw [ofNat_rotl64Nat (xor_lt64 s.a21.toFin.isLt hd1lt) 2 (by decide) (by decide),
         ofNat_xor, ofNat_toFin_val, hd1]; rfl
   intro i hi
   match i with

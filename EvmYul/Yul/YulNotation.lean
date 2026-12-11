@@ -169,12 +169,8 @@ def parseFunction : String → PrimOp ⊕ Identifier
   | "calldataload" => .inl .CALLDATALOAD
   | "calldatacopy" => .inl .CALLDATACOPY
   | "calldatasize" => .inl .CALLDATASIZE
-  | "codesize" => .inl .CODESIZE
-  | "codecopy" => .inl .CODECOPY
   | "gasprice" => .inl .GASPRICE
   | "extcodesize" => .inl .EXTCODESIZE
-  | "extcodecopy" => .inl .EXTCODECOPY
-  | "extcodehash" => .inl .EXTCODEHASH
   | "returndatasize" => .inl .RETURNDATASIZE
   | "returndatacopy" => .inl .RETURNDATACOPY
   | "blockhash" => .inl .BLOCKHASH
