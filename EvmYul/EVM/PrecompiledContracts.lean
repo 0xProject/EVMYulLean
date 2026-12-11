@@ -183,14 +183,14 @@ def Ξ_EXPMOD
     let modulus := nat_of_slice data (96 + base_length + exp_length) modulus_length
     let o : ByteArray :=
       if modulus_length == 0 || modulus == 0 then
-        ffi.ByteArray.zeroes ⟨modulus_length⟩
+        ⟨Array.replicate modulus_length 0⟩
       else
         let base := nat_of_slice data 96 base_length
         let exp := nat_of_slice data (96 + base_length) exp_length
         let expmod_base := BE (expMod modulus (.ofNat base) exp)
         let expmod_zeroes :=
           if modulus_length ≥ expmod_base.size then
-            ffi.ByteArray.zeroes ⟨modulus_length - expmod_base.size⟩
+            ⟨Array.replicate (modulus_length - expmod_base.size) 0⟩
           else
             ByteArray.empty
         expmod_zeroes ++ expmod_base
