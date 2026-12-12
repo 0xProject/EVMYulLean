@@ -26,14 +26,14 @@ target ffi.o pkg : FilePath := do
     "-I", (← getLeanIncludeDir).toString,
     "-I", sha2.dir.toString
   ]
-  buildO oFile srcJob weakArgs #["-fPIC"] compiler getLeanTrace
+  buildO oFile srcJob weakArgs #["-fPIC", "-O3"] compiler getLeanTrace
 
 def buildFFILib (pkg : Package) (repo : GitRepo) (fileName : String) : FetchM (Job FilePath) := do
   let srcJob ← inputTextFile $ repo.dir / fileName |>.addExtension "c"
   let oFile := pkg.buildDir / fileName |>.addExtension "o"
   let includeArgs := #["-I", repo.dir.toString]
   let weakArgs := includeArgs
-  buildO oFile srcJob weakArgs #["-fPIC"] compiler getLeanTrace
+  buildO oFile srcJob weakArgs #["-fPIC", "-O3"] compiler getLeanTrace
 
 def buildSha256Obj (pkg : Package) (fileName : String) := do
   buildFFILib pkg (← (←cloneSha2.fetch).await).1 fileName
@@ -45,14 +45,11 @@ extern_lib libleanffi pkg := do
   -- our own `ffi.c`
   let ffiO ← ffi.o.fetch
 
-  if !(←System.FilePath.pathExists "EthereumTests") then
-    dbg_trace s!"Cloning EthereumTests into a submodule."
-    discard <| IO.Process.run {cmd := "git", args := #["submodule", "update", "--init"]}
-
   let name := nameToStaticLib "leanffi"
   buildStaticLib (pkg.staticLibDir / name) #[sha256O, ffiO]
 
-lean_lib «Conform»
+lean_lib «Conform» where
+  globs := #[.submodules `Conform]
 
 @[default_target]
 lean_lib «EvmYul»

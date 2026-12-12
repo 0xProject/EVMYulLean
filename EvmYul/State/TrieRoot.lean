@@ -16,13 +16,15 @@ def blobComputeTrieRoot (ws : Array (String × String)) : String :=
     let entropy ← IO.getRandomBytes 3
     let entropy' ← IO.monoNanosNow
     let inputFile := s!"EvmYul/EllipticCurvesPy/trieInput_{entropy}{entropy'}.txt"
-    IO.FS.withFile inputFile .write λ h ↦
-      forM ws.toList λ s ↦ do
-        h.putStrLn s.1
-        h.putStrLn s.2
-    let result ← IO.Process.run (pythonCommandOfInput inputFile ws)
-    IO.FS.removeFile inputFile
-    pure result
+    try
+      IO.FS.withFile inputFile .write λ h ↦
+        forM ws.toList λ s ↦ do
+          h.putStrLn s.1
+          h.putStrLn s.2
+      IO.Process.run (pythonCommandOfInput inputFile ws)
+    finally
+      if ← System.FilePath.pathExists inputFile then
+        IO.FS.removeFile inputFile
  where
   pythonCommandOfInput (inputFile : String) (ws : Array (String × String)) : IO.Process.SpawnArgs := {
     cmd := "python3",
