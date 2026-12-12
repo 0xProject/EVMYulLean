@@ -69,7 +69,16 @@ def yulPrimOpDynamicGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) 
   | .BLOCKHASH => Gblockhash
   | .BLOBHASH => HASH_OPCODE_GAS
   | .INVALID => shared.toMachineState.gasAvailable.toNat
-  | _ => Gverylow
+  | .CREATE => Gcreate + R a2.toNat
+  | .CREATE2 => Gcreate + Gkeccak256word * ((a2.toNat + 31) / 32) + R a2.toNat
+  | .CALL =>
+    Ccall (AccountAddress.ofUInt256 a1) (AccountAddress.ofUInt256 a1) a2 a0 σ shared.toMachineState A fork
+  | .CALLCODE =>
+    Ccall (AccountAddress.ofUInt256 a1) I.codeOwner a2 a0 σ shared.toMachineState A fork
+  | .DELEGATECALL =>
+    Ccall (AccountAddress.ofUInt256 a1) I.codeOwner ⟨0⟩ a0 σ shared.toMachineState A fork
+  | .STATICCALL =>
+    Ccall (AccountAddress.ofUInt256 a1) (AccountAddress.ofUInt256 a1) ⟨0⟩ a0 σ shared.toMachineState A fork
 
 example (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) :
     yulPrimOpDynamicGas fork s .CLZ args = 5 := rfl
@@ -89,7 +98,8 @@ def yulMemoryExpansionGas (s : Yul.State) (op : Operation .Yul) (args : List UIn
     | .KECCAK256 | .LOG0 | .LOG1 | .LOG2 | .LOG3 | .LOG4 | .RETURN | .REVERT => [(a0, a1)]
     | .CALLDATACOPY | .CODECOPY | .RETURNDATACOPY => [(a0, a2)]
     | .MCOPY => [(max a0 a1, a2)]
-    | .EXTCODECOPY | .CREATE | .CREATE2 => [(a1, a3)]
+    | .EXTCODECOPY => [(a1, a3)]
+    | .CREATE | .CREATE2 => [(a1, a2)]
     | .MLOAD | .MSTORE => [(a0, 32)]
     | .MSTORE8 => [(a0, 1)]
     | .CALL | .CALLCODE => [(a3, a4), (a5, a6)]

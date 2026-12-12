@@ -112,6 +112,16 @@ def hasEIP7623 : Fork → Bool
   | .Prague | .Osaka => true
   | _ => false
 
+/-- True when EIP-7702 EOA code delegation rules apply (`Prague` and `Osaka`). -/
+def hasEIP7702 : Fork → Bool
+  | .Prague | .Osaka => true
+  | _ => false
+
+/-- True when the active fork is `Osaka`. -/
+def isOsaka : Fork → Bool
+  | .Osaka => true
+  | _ => false
+
 end Fork
 
 /--
@@ -194,30 +204,46 @@ def Ctload : ℕ :=
 -/
 def L (n : ℕ) : ℕ := n - (n / 64)
 
-def Cnew (t : AccountAddress) (val : UInt256) (σ : AccountMap .EVM) : ℕ :=
+def Cnew {τ : OperationType} (t : AccountAddress) (val : UInt256) (σ : AccountMap τ) : ℕ :=
   if EvmYul.State.dead σ t && val != ⟨0⟩ then Gnewaccount else 0
 
 def Cxfer (val : UInt256) : ℕ :=
   if val != ⟨0⟩ then Gcallvalue else 0
 
-def Cextra (t r : AccountAddress) (val : UInt256) (σ : AccountMap .EVM) (A : Substate) : ℕ :=
-  Caccess t A + Cxfer val + Cnew r val σ
+def CdelegationResolution {τ : OperationType} (t : AccountAddress) (σ : AccountMap τ)
+    (A : Substate) (fork : Fork := .Cancun) : ℕ :=
+  if !fork.hasEIP7702 then 0
+  else
+    match τ, σ with
+    | .EVM, σEvm =>
+      match AccountMap.delegatedTarget? σEvm t with
+      | none => 0
+      | some delegated =>
+        Caccess delegated { A with accessedAccounts := A.accessedAccounts.insert t }
+    | .Yul, _ => 0
 
-def Cgascap (t r : AccountAddress) (val g : UInt256) (σ : AccountMap .EVM) (μ : MachineState) (A : Substate) :=
-  if μ.gasAvailable.toNat >= Cextra t r val σ A then
-    min (L <| (μ.gasAvailable.toNat - Cextra t r val σ A)) g.toNat
+def Cextra {τ : OperationType} (t r : AccountAddress) (val : UInt256) (σ : AccountMap τ)
+    (A : Substate) (fork : Fork := .Cancun) : ℕ :=
+  Caccess t A + CdelegationResolution t σ A fork + Cxfer val + Cnew r val σ
+
+def Cgascap {τ : OperationType} (t r : AccountAddress) (val g : UInt256) (σ : AccountMap τ)
+    (μ : MachineState) (A : Substate) (fork : Fork := .Cancun) : ℕ :=
+  if μ.gasAvailable.toNat >= Cextra t r val σ A fork then
+    min (L <| (μ.gasAvailable.toNat - Cextra t r val σ A fork)) g.toNat
   else
     g.toNat
 
-def Ccallgas (t r : AccountAddress) (val g : UInt256) (σ : AccountMap .EVM) (μ : MachineState) (A : Substate) : ℕ :=
-  if val = ⟨0⟩ then Cgascap t r val g σ μ A
-  else Cgascap t r val g σ μ A + GasConstants.Gcallstipend
+def Ccallgas {τ : OperationType} (t r : AccountAddress) (val g : UInt256) (σ : AccountMap τ)
+    (μ : MachineState) (A : Substate) (fork : Fork := .Cancun) : ℕ :=
+  if val = ⟨0⟩ then Cgascap t r val g σ μ A fork
+  else Cgascap t r val g σ μ A fork + GasConstants.Gcallstipend
 
 /--
 NB Assumes stack coherence.
 -/
-def Ccall (t r : AccountAddress) (val g : UInt256) (σ : AccountMap .EVM) (μ : MachineState) (A : Substate) : ℕ :=
-  Cgascap t r val g σ μ A + Cextra t r val σ A
+def Ccall {τ : OperationType} (t r : AccountAddress) (val g : UInt256) (σ : AccountMap τ)
+    (μ : MachineState) (A : Substate) (fork : Fork := .Cancun) : ℕ :=
+  Cgascap t r val g σ μ A fork + Cextra t r val σ A fork
 
 /--
 (65)
@@ -237,7 +263,16 @@ def CcopyPure (size : UInt256) : ℕ :=
 def ClogPure (numTopics : ℕ) (dataSize : UInt256) : ℕ :=
   Glog + Glogdata * dataSize.toNat + numTopics * Glogtopic
 
-/-- Fork-aware transaction intrinsic gas (including EIP-7623 calldata floor gas on Prague/Osaka). -/
+/-- EIP-7623 calldata token count: `1` token per zero byte and `4` tokens per nonzero byte. -/
+def calldataTokens (data : ByteArray) : ℕ :=
+  data.foldl (init := 0) (fun acc b => acc + (if b == 0 then 1 else 4))
+
+/-- EIP-7623 transaction calldata floor gas (`21000 + 10 * tokens`). -/
+def calldataFloorGas (T : Transaction) : ℕ :=
+  GasConstants.Gtransaction + 10 * calldataTokens T.base.data
+
+/-- Fork-aware transaction intrinsic gas (including EIP-7702 authorization list cost and
+    EIP-7623 calldata floor gas on Prague/Osaka). -/
 def intrinsicGas (T : Transaction) (fork : Fork := .Cancun) : ℕ :=
   let (zeroBytes, nonZeroBytes) :=
     T.base.data.foldl
@@ -245,20 +280,26 @@ def intrinsicGas (T : Transaction) (fork : Fork := .Cancun) : ℕ :=
       (0, 0)
   let g₀_data := zeroBytes * GasConstants.Gtxdatazero + nonZeroBytes * GasConstants.Gtxdatanonzero
   let g₀_create : ℕ :=
-    if T.base.recipient == none then
-      GasConstants.Gtxcreate + R (T.base.data.size)
-    else 0
+    match T with
+    | .setCode _ => 0
+    | _ =>
+      if T.base.recipient == none then
+        GasConstants.Gtxcreate + R (T.base.data.size)
+      else 0
   let g₀_accessList : ℕ :=
     T.getAccessList.foldl
       (λ acc (_, s) ↦
         acc + GasConstants.Gaccesslistaddress + s.size * GasConstants.Gaccessliststorage
       )
       0
-  let standardGas := g₀_data + g₀_create + GasConstants.Gtransaction + g₀_accessList
+  let g₀_authorizations : ℕ :=
+    match T with
+    | .setCode t => t.authorizationList.length * GasConstants.PER_EMPTY_ACCOUNT_COST
+    | _ => 0
+  let standardGas :=
+    g₀_data + g₀_create + GasConstants.Gtransaction + g₀_accessList + g₀_authorizations
   if fork.hasEIP7623 then
-    let tokensInCalldata := zeroBytes + 4 * nonZeroBytes
-    let floorGas := GasConstants.Gtransaction + 10 * tokensInCalldata
-    max standardGas floorGas
+    max standardGas (calldataFloorGas T)
   else
     standardGas
 
@@ -290,21 +331,27 @@ def C' (s : State) (instr : Operation .EVM) (fork : Fork := .Cancun) : ℕ :=
     | .SLOAD => Csload μₛ A I fork
     | .TLOAD => Ctload
     | .BLOCKHASH => Gblockhash
-    | .CALL =>         Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1) s2 s0 σ μ A
-    | .CALLCODE =>     Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner s2 s0 σ μ A
-    | .DELEGATECALL => Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner ⟨0⟩ s0 σ μ A
-    | .STATICCALL =>   Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1)    ⟨0⟩ s0 σ μ A
+    | .CALL =>         Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1) s2 s0 σ μ A fork
+    | .CALLCODE =>     Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner s2 s0 σ μ A fork
+    | .DELEGATECALL => Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner ⟨0⟩ s0 σ μ A fork
+    | .STATICCALL =>   Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1)    ⟨0⟩ s0 σ μ A fork
     | .BLOBHASH => HASH_OPCODE_GAS
-    | w =>
-      if w ∈ Wcopy then CcopyPure s2 else
-      if w ∈ Wextaccount then Caccess (AccountAddress.ofUInt256 s0) A else
-      if w ∈ Wzero then Gzero else
-      if w ∈ Wbase then Gbase else
-      if w ∈ Wverylow then Gverylow else
-      if w ∈ Wlow then Glow else
-      if w ∈ Wmid then Gmid else
-      if w ∈ Whigh then Ghigh else
-      0
+    | .CALLDATACOPY | .CODECOPY | .RETURNDATACOPY | .MCOPY => CcopyPure s2
+    | .BALANCE | .EXTCODESIZE | .EXTCODEHASH => Caccess (AccountAddress.ofUInt256 s0) A
+    | .STOP | .RETURN | .REVERT => Gzero
+    | .ADDRESS | .ORIGIN | .CALLER | .CALLVALUE | .CALLDATASIZE | .CODESIZE | .GASPRICE
+    | .COINBASE | .TIMESTAMP | .NUMBER | .PREVRANDAO | .GASLIMIT | .CHAINID
+    | .RETURNDATASIZE | .POP | .PC | .MSIZE | .GAS | .BASEFEE | .BLOBBASEFEE | .PUSH0 =>
+      Gbase
+    | .ADD | .SUB | .NOT | .LT | .GT | .SLT | .SGT | .EQ | .ISZERO
+    | .AND | .OR | .XOR | .BYTE | .SHL | .SHR | .SAR
+    | .CALLDATALOAD | .MLOAD | .MSTORE | .MSTORE8
+    | .Push _ | .Dup _ | .Exchange _ =>
+      Gverylow
+    | .MUL | .DIV | .SDIV | .MOD | .SMOD | .SIGNEXTEND | .SELFBALANCE | .CLZ => Glow
+    | .ADDMOD | .MULMOD | .JUMP => Gmid
+    | .JUMPI => Ghigh
+    | .INVALID => 0
 
 /-- Pure, total memory expansion cost helper over explicit `(offset, size)` regions. -/
 def memoryExpansionWordsPure (activeWords : ℕ) (regions : List (ℕ × ℕ)) : ℕ :=

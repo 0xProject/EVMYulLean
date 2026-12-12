@@ -19,6 +19,24 @@ def ofNetworkString (net : String) : Option EVM.Fork :=
 def isSupportedConformNetwork (net : String) : Bool :=
   (ofNetworkString net).isSome
 
+/-- Resolve timestamp-based transition schedules (`ShanghaiToCancunAtTime15k`,
+    `CancunToPragueAtTime15k`, `PragueToOsakaAtTime15k`). Returns `none` for static schedules. -/
+def transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork :=
+  if net == "ShanghaiToCancunAtTime15k" then
+    some (if timestamp ≥ 15000 then .Cancun else .Shanghai)
+  else if net == "CancunToPragueAtTime15k" then
+    some (if timestamp ≥ 15000 then .Prague else .Cancun)
+  else if net == "PragueToOsakaAtTime15k" then
+    some (if timestamp ≥ 15000 then .Osaka else .Prague)
+  else
+    none
+
+/-- Resolve the active fork for a block at `timestamp` under EEST network schedule `net`. -/
+def forkForBlock (net : String) (timestamp : ℕ) : Option EVM.Fork :=
+  match transitionFork? net timestamp with
+  | some fork => some fork
+  | none => ofNetworkString net
+
 theorem ofNetworkString_shanghai : ofNetworkString "Shanghai" = some .Shanghai := by
   decide
 
@@ -33,6 +51,30 @@ theorem ofNetworkString_osaka : ofNetworkString "Osaka" = some .Osaka := by
 
 /-- Unknown networks cannot silently select the default fork. -/
 theorem ofNetworkString_unknown : ofNetworkString "London" = none := by
+  decide
+
+theorem forkForBlock_shanghaiToCancun_before :
+    forkForBlock "ShanghaiToCancunAtTime15k" 14999 = some .Shanghai := by
+  decide
+
+theorem forkForBlock_shanghaiToCancun_at :
+    forkForBlock "ShanghaiToCancunAtTime15k" 15000 = some .Cancun := by
+  decide
+
+theorem forkForBlock_cancunToPrague_before :
+    forkForBlock "CancunToPragueAtTime15k" 14999 = some .Cancun := by
+  decide
+
+theorem forkForBlock_cancunToPrague_at :
+    forkForBlock "CancunToPragueAtTime15k" 15000 = some .Prague := by
+  decide
+
+theorem forkForBlock_pragueToOsaka_before :
+    forkForBlock "PragueToOsakaAtTime15k" 14999 = some .Prague := by
+  decide
+
+theorem forkForBlock_pragueToOsaka_at :
+    forkForBlock "PragueToOsakaAtTime15k" 15000 = some .Osaka := by
   decide
 
 end EVM.Fork
@@ -73,8 +115,9 @@ theorem effectiveGasRefund_at_cap (gasUsed : Nat) :
 
 theorem prague_intrinsicGas_ge_cancun (tx : Transaction) :
     EVM.intrinsicGas tx .Cancun ≤ EVM.intrinsicGas tx .Prague := by
-  simp only [EVM.intrinsicGas, EVM.Fork.hasEIP7623, Bool.false_eq_true, ↓reduceIte]
-  exact le_max_left _ _
+  unfold EVM.intrinsicGas
+  dsimp only [EVM.Fork.hasEIP7623]
+  exact Nat.le_max_left _ _
 
 end Conform
 end EvmYul

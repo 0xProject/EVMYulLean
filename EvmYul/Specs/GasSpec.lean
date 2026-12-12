@@ -49,7 +49,8 @@ theorem clogPure_topic_monotone {t₁ t₂ : ℕ} (sz : UInt256) (h : t₁ ≤ t
 
 theorem intrinsicGas_prague_ge_cancun (T : Transaction) :
     intrinsicGas T .Cancun ≤ intrinsicGas T .Prague := by
-  simp only [intrinsicGas, Fork.hasEIP7623, Bool.false_eq_true, ↓reduceIte]
-  exact le_max_left _ _
+  unfold intrinsicGas
+  dsimp only [Fork.hasEIP7623]
+  exact Nat.le_max_left _ _
 
 end EvmYul.EVM
