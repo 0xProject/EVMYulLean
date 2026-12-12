@@ -139,18 +139,6 @@ def memoryLens : StateLens MachineState UInt256 UInt8 where
   set μ addr b :=
     { μ with memory := μ.memory.set! addr.toNat b }
 
-instance : Std.TransCmp (compare : AccountAddress → AccountAddress → Ordering) where
-  eq_swap {a b} :=
-    Std.OrientedCmp.eq_swap (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val)
-  isLE_trans {a b c} h₁ h₂ :=
-    Std.TransCmp.isLE_trans (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val) (c := c.val) h₁ h₂
-
-instance : Std.LawfulEqCmp (compare : AccountAddress → AccountAddress → Ordering) where
-  eq_of_compare {a b} h :=
-    Fin.ext (Std.LawfulEqCmp.eq_of_compare (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val) h)
-  compare_self {a} :=
-    Std.ReflCmp.compare_self (cmp := (compare : Nat → Nat → Ordering)) (a := a.val)
-
 private theorem lookupStorage_updateStorage_same (τ : OperationType) (acc : Account τ) (k v : UInt256) :
     (acc.updateStorage k v).lookupStorage k = v := by
   unfold Account.updateStorage Account.lookupStorage

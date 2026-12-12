@@ -1,13 +1,10 @@
 import EvmYul.UInt256
 import Mathlib.Data.Finmap
-import EvmYul.FFI.ffi
 
 -- (195)
 def BE : ℕ → ByteArray := List.toByteArray ∘ EvmYul.toBytesBigEndian
 
 namespace EvmYul
-
-def chainId : ℕ := 1
 
 /-- Encodes a 256-bit word as 32 big-endian bytes. Departure from upstream: uses pure `List`
 operations so the kernel can unfold it; see `ByteArray.write` for the trade-off. -/
@@ -61,6 +58,18 @@ abbrev AccountAddress : Type := Fin AccountAddress.size
 instance : Ord AccountAddress where
   compare a₁ a₂ := compare a₁.val a₂.val
 
+instance : Std.TransCmp (compare : AccountAddress → AccountAddress → Ordering) where
+  eq_swap {a b} :=
+    Std.OrientedCmp.eq_swap (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val)
+  isLE_trans {a b c} h₁ h₂ :=
+    Std.TransCmp.isLE_trans (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val) (c := c.val) h₁ h₂
+
+instance : Std.LawfulEqCmp (compare : AccountAddress → AccountAddress → Ordering) where
+  eq_of_compare {a b} h :=
+    Fin.ext (Std.LawfulEqCmp.eq_of_compare (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val) h)
+  compare_self {a} :=
+    Std.ReflCmp.compare_self (cmp := (compare : Nat → Nat → Ordering)) (a := a.val)
+
 instance : Inhabited AccountAddress := ⟨Fin.ofNat _ 0⟩
 
 namespace AccountAddress
@@ -70,8 +79,8 @@ def ofUInt256 (v : UInt256) : AccountAddress := Fin.ofNat _ (v.val % AccountAddr
 instance {n : Nat} : OfNat AccountAddress n := ⟨Fin.ofNat _ n⟩
 
 def toByteArray (a : AccountAddress) : ByteArray :=
-  let b := BE a
-  ffi.ByteArray.zeroes ⟨20 - b.size⟩ ++ b
+  let b := toBytesBigEndian a.val
+  List.toByteArray (List.replicate (20 - b.length) 0 ++ b)
 
 end AccountAddress
 
@@ -90,6 +99,7 @@ instance : ToString Identifier := inferInstanceAs (ToString String)
 instance : Inhabited Identifier := inferInstanceAs (Inhabited String)
 instance : DecidableEq Identifier := inferInstanceAs (DecidableEq String)
 instance : Repr Identifier := inferInstanceAs (Repr String)
+instance : Hashable Identifier := inferInstanceAs (Hashable String)
 
 namespace NaryNotation
 
@@ -149,12 +159,7 @@ partial def Nat.toHex (n : Nat) : String :=
   then hexDigitRepr n
   else (toHex (n / 16)) ++ hexDigitRepr (n % 16)
 
-def hexOfByte (byte : UInt8) : String :=
-  hexDigitRepr (byte.toNat >>> 4 &&& 0b00001111) ++
-  hexDigitRepr (byte.toNat &&& 0b00001111)
-
-def toHex (bytes : ByteArray) : String :=
-  bytes.foldl (init := "") λ acc byte ↦ acc ++ hexOfByte byte
+export EvmYul (hexOfByte toHex)
 
 /-- Add `0`s to make the hex representation valid for `ByteArray.ofBlob` -/
 def padLeft (n : ℕ) (s : String) :=
@@ -383,8 +388,6 @@ def RLP (t : 𝕋) : Option ByteArray :=
     | .𝕃 l => R_l l
 
 end
-
-def myByteArray : ByteArray := ⟨#[1, 2, 3]⟩
 
 /-- Writes `len` bytes at `destAddr`: the bytes of `source` from `sourceAddr`, then zeroes if
 `source` ends first. Zeroes fill any gap between the end of `dest` and `destAddr`, so the result

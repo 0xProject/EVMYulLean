@@ -1,8 +1,6 @@
 import EvmYul.UInt256
 import EvmYul.MachineState
 
-import Mathlib.Data.Finmap
-
 namespace EvmYul
 
 set_option autoImplicit true
@@ -220,18 +218,18 @@ inductive EOp : OperationType → Type where
   -/
   | protected CALLDATACOPY : EOp τ
   /--
-    CODESIZE: get the size of code running in current environment
-    δ:0 ; α: 1
+    GASPRICE: Gas price in current execution environment
+    δ: 0 ; α: 1
   -/
   | protected GASPRICE : EOp τ
   /--
-    CODECOPY: Copy code running in current environment to memory
-    δ: 3 ; α: 0
+    CODESIZE: get the size of code running in current environment
+    δ: 0 ; α: 1
   -/
   | protected CODESIZE : EOp τ
   /--
-    GASPRICE: Gas price in current execution environment
-    δ: 0 ; α: 1
+    CODECOPY: Copy code running in current environment to memory
+    δ: 3 ; α: 0
   -/
   | protected CODECOPY : EOp τ
   /--
