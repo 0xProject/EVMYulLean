@@ -1,14 +1,9 @@
 import Lean.Data.Json
 
--- import EvmYul.Maps
-import EvmYul.Operations
+import EvmYul.Maps.AccountMap
 import EvmYul.Wheels
 import EvmYul.State.Withdrawal
 import EvmYul.State.Block
-
-import EvmYul.EVM.State
-
-import Conform.Wheels
 
 namespace EvmYul
 
@@ -20,38 +15,6 @@ open Lean
 
 def AddrMap.keys {α : Type} [Inhabited α] (self : AddrMap α) : Multiset AccountAddress :=
   .ofList <| self.toList.map Prod.fst
-
-instance : LE ((_ : UInt256) × UInt256) where
-  le lhs rhs := if lhs.1.val = rhs.1.val then lhs.2.val ≤ rhs.2.val else lhs.1.val ≤ rhs.1.val
-
-instance : IsTrans ((_ : UInt256) × UInt256) (· ≤ ·) where
-  trans a b c h₁ h₂ := by
-    rcases a with ⟨⟨a, ha⟩, ⟨a', ha'⟩⟩
-    rcases b with ⟨⟨b, hb⟩, ⟨b', hb'⟩⟩
-    rcases c with ⟨⟨c, hc⟩, ⟨c', hc'⟩⟩
-    unfold LE.le instLESigmaUInt256_conform at h₁ h₂ ⊢; simp at *
-    aesop (config := {warnOnNonterminal := false}) <;> omega
-
-instance : Std.Antisymm (α := (_ : UInt256) × UInt256) (· ≤ ·) where
-  antisymm a b h₁ h₂ := by
-    rcases a with ⟨⟨a, ha⟩, ⟨a', ha'⟩⟩
-    rcases b with ⟨⟨b, hb⟩, ⟨b', hb'⟩⟩
-    unfold LE.le instLESigmaUInt256_conform at h₁ h₂; simp at *
-    aesop (config := {warnOnNonterminal := false}) <;> omega
-
-instance : Std.Total (α := (_ : UInt256) × UInt256) (· ≤ ·) where
-  total a b := by
-    rcases a with ⟨⟨a, ha⟩, ⟨a', ha'⟩⟩
-    rcases b with ⟨⟨b, hb⟩, ⟨b', hb'⟩⟩
-    unfold LE.le instLESigmaUInt256_conform; simp
-    aesop (config := {warnOnNonterminal := false}) <;> omega
-
-instance : DecidableRel (α := (_ : UInt256) × UInt256) (· ≤ ·) :=
-  λ a b ↦ by
-    rcases a with ⟨⟨a, ha⟩, ⟨a', ha'⟩⟩
-    rcases b with ⟨⟨b, hb⟩, ⟨b', hb'⟩⟩
-    unfold LE.le instLESigmaUInt256_conform; simp
-    aesop (config := {warnOnNonterminal := false}) <;> exact inferInstance
 
 abbrev Code := ByteArray
 
