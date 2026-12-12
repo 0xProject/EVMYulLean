@@ -1271,17 +1271,34 @@ def test₈ :=
 /-- EIP-140/EIP-211: a reverted child call makes the revert data the caller's returndata,
 copies `min(outSize, ‖data‖)` of it to the output area, and pushes 0. -/
 def test₉ :=
-  let reverted : Except Exception (State × List Literal) := .error (.Revert ⟨#[1, 2, 3]⟩)
-  match finishChildCallOutcome stateEg₁ ∅ ⟨0⟩ ⟨2⟩ reverted with
+  let code : YulContract := { functions := ∅, dispatcher := <s {
+    mstore8(0, 1)
+    mstore8(1, 2)
+    mstore8(2, 3)
+    revert(0, 3)
+  } > }
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let account : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let parent := stateEg₁.toSharedState
+  let parent := { parent with accountMap := parent.accountMap.insert target account }
+  match primCall 99 (.Ok parent ∅) .CALL [⟨0⟩, targetAddress, ⟨0⟩, ⟨0⟩, ⟨0⟩, ⟨0⟩, ⟨2⟩] with
   | .error e => s!"{repr e}"
   | .ok (s, v) =>
-    s!"{s.toMachineState.returnData.data.toList} {(s.toMachineState.memory.data.toList.take 2)} {v.map (fun (l : Literal) => l.toNat)}"
+    s!"{s.toMachineState.returnData.data.toList} {s.toMachineState.memory.data.toList} {v.map (fun (l : Literal) => l.toNat)}"
 
 /-- EIP-214: a child call that violates static mode only fails the child: the caller gets
 0, its returndata is empty, and its output area is untouched. -/
 def test₁₀ :=
-  let violated : Except Exception (State × List Literal) := .error .StaticModeViolation
-  match finishChildCallOutcome stateEg₁ ∅ ⟨0⟩ ⟨2⟩ violated with
+  let code : YulContract := { functions := ∅, dispatcher := <s { sstore(0, 1) } > }
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let account : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let parent := stateEg₁.toSharedState
+  let parent := { parent with
+    returnData := ⟨#[99]⟩,
+    accountMap := parent.accountMap.insert target account }
+  match primCall 99 (.Ok parent ∅) .STATICCALL [⟨0⟩, targetAddress, ⟨0⟩, ⟨0⟩, ⟨0⟩, ⟨2⟩] with
   | .error e => s!"{repr e}"
   | .ok (s, v) =>
     s!"{s.toMachineState.returnData.data.toList} {s.toMachineState.memory.size} {v.map (fun (l : Literal) => l.toNat)}"
