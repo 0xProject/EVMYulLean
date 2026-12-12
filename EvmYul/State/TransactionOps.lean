@@ -5,12 +5,14 @@ import EvmYul.State.ExecutionEnv
 namespace EvmYul
 
 def Transaction.to? : Transaction → Option AccountAddress
-  | .legacy t | .access t | .dynamic t | .blob t => t.recipient
+  | .legacy t | .access t | .dynamic t | .blob t | .setCode t => t.recipient
 
 def Transaction.data : Transaction → ByteArray
-  | .legacy t | .access t | .dynamic t | .blob t => t.data
+  | .legacy t | .access t | .dynamic t | .blob t | .setCode t => t.data
 
-def GAS_PER_BLOB := 2^17
+def GAS_PER_BLOB : ℕ := 131072
+def maxBlobGasPerBlock (isPragueOrLater : Bool := false) : ℕ :=
+  if isPragueOrLater then 9 * GAS_PER_BLOB else 6 * GAS_PER_BLOB
 def VERSIONED_HASH_VERSION_KZG : UInt8 := 1
 
 def getTotalBlobGas (t : Transaction) : ℕ :=

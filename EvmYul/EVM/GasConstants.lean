@@ -41,6 +41,8 @@ def Gkeccak256word : ℕ     := 6
 def Gcopy : ℕ              := 3
 def Gblockhash : ℕ         := 20
 def HASH_OPCODE_GAS : ℕ    := 3
+def PER_AUTH_BASE_COST : ℕ := 12500
+def PER_EMPTY_ACCOUNT_COST : ℕ := 25000
 
 end FeeSchedule
 

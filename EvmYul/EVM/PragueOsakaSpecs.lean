@@ -50,6 +50,45 @@ theorem extract_encode_delegation_roundtrip (addrBytes : List UInt8) (h : addrBy
   rw [hlen_beq, htake_beq]
   rfl
 
+/-- `eip7702Prefix` matches `EvmYul.eip7702DelegationPrefix`. -/
+theorem eip7702Prefix_eq_eip7702DelegationPrefix :
+    eip7702Prefix = EvmYul.eip7702DelegationPrefix := rfl
+
+/-- `isDelegationDesignator` on `code.data.toList` agrees with
+    `EvmYul.isDelegationDesignationCode` on `code`. -/
+theorem isDelegationDesignator_eq_isDelegationDesignationCode (code : ByteArray) :
+    isDelegationDesignator code.data.toList = EvmYul.isDelegationDesignationCode code := by
+  rcases code with ⟨⟨xs⟩⟩
+  dsimp only
+  unfold isDelegationDesignator eip7702Prefix EvmYul.isDelegationDesignationCode
+  cases xs with
+  | nil => rfl
+  | cons b₀ xs₁ =>
+    cases xs₁ with
+    | nil => rfl
+    | cons b₁ xs₂ =>
+      cases xs₂ with
+      | nil => rfl
+      | cons b₂ rest =>
+        have hsz :
+            (⟨⟨b₀ :: b₁ :: b₂ :: rest⟩⟩ : ByteArray).size = (b₀ :: b₁ :: b₂ :: rest).length := rfl
+        have h0 : (⟨⟨b₀ :: b₁ :: b₂ :: rest⟩⟩ : ByteArray).get? 0 = some b₀ := by
+          unfold ByteArray.get?
+          rw [dite_eq_left (by rw [hsz]; simp only [List.length_cons]; omega)]
+          rfl
+        have h1 : (⟨⟨b₀ :: b₁ :: b₂ :: rest⟩⟩ : ByteArray).get? 1 = some b₁ := by
+          unfold ByteArray.get?
+          rw [dite_eq_left (by rw [hsz]; simp only [List.length_cons]; omega)]
+          rfl
+        have h2 : (⟨⟨b₀ :: b₁ :: b₂ :: rest⟩⟩ : ByteArray).get? 2 = some b₂ := by
+          unfold ByteArray.get?
+          rw [dite_eq_left (by rw [hsz]; simp only [List.length_cons]; omega)]
+          rfl
+        have htake : (b₀ :: b₁ :: b₂ :: rest).take 3 = [b₀, b₁, b₂] := rfl
+        rw [hsz, h0, h1, h2, htake]
+        simp only [List.cons_beq_cons, List.nil_beq_eq, List.isEmpty_nil,
+          Option.some_beq_some, Bool.and_true, Bool.and_assoc]
+
 /-- EIP-2537 `BLS12_G1ADD` precompile gas cost. -/
 def bls12G1AddGas : ℕ := 375
 
