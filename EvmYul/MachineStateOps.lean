@@ -37,12 +37,16 @@ def writeWord (self : MachineState) (addr val : UInt256) : MachineState :=
   let source : ByteArray := val.toByteArray
   writeBytes source 0 self addr.toNat numOctets
 
+/-- Compare in `ℕ` because `activeWords ⋅ 32` wraps modulo `2²⁵⁶` in `UInt256` when
+`activeWords ≥ 2²⁵¹`. -/
 def lookupMemory (self : MachineState) (addr : UInt256) : UInt256 :=
-  if addr.toNat ≥ self.memory.size ∨ addr ≥ self.activeWords * ⟨32⟩ then ⟨0⟩ else
+  if addr.toNat ≥ self.memory.size ∨ addr.toNat ≥ self.activeWords.toNat * 32 then ⟨0⟩ else
     let bytes := self.memory.readWithPadding addr.toNat 32
     let val := fromByteArrayBigEndian bytes
     .ofNat val
 
+/-- Wraps modulo `2²⁵⁶` when `activeWords ≥ 2²⁵¹`, which is unreachable under EVM gas metering and
+reachable only in unmetered Yul. -/
 def msize (self : MachineState) : UInt256 :=
   self.activeWords * ⟨32⟩
 
@@ -116,7 +120,7 @@ end ReturnData
 
 def keccak256 (self : MachineState) (mstart s : UInt256) : UInt256 × MachineState :=
   let bytes := self.memory.readWithPadding mstart.toNat s.toNat
-  let kec := ffi.KEC bytes
+  let kec := EvmYul.SpongeHash.Keccak256.keccak256 bytes
   let newMachineState :=
     { self with activeWords := .ofNat (M self.activeWords.toNat mstart.toNat s.toNat) }
   (.ofNat (fromByteArrayBigEndian kec), newMachineState)

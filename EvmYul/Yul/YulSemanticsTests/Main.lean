@@ -1271,20 +1271,283 @@ def test₈ :=
 /-- EIP-140/EIP-211: a reverted child call makes the revert data the caller's returndata,
 copies `min(outSize, ‖data‖)` of it to the output area, and pushes 0. -/
 def test₉ :=
-  let reverted : Except Exception (State × List Literal) := .error (.Revert ⟨#[1, 2, 3]⟩)
-  match finishChildCallOutcome stateEg₁ ∅ ⟨0⟩ ⟨2⟩ reverted with
+  let code : YulContract := { functions := ∅, dispatcher := <s {
+    mstore8(0, 1)
+    mstore8(1, 2)
+    mstore8(2, 3)
+    revert(0, 3)
+  } > }
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let account : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let parent := stateEg₁.toSharedState
+  let parent := { parent with accountMap := parent.accountMap.insert target account }
+  match primCall 99 (.Ok parent ∅) .CALL [⟨0⟩, targetAddress, ⟨0⟩, ⟨0⟩, ⟨0⟩, ⟨0⟩, ⟨2⟩] with
   | .error e => s!"{repr e}"
   | .ok (s, v) =>
-    s!"{s.toMachineState.returnData.data.toList} {(s.toMachineState.memory.data.toList.take 2)} {v.map (fun (l : Literal) => l.toNat)}"
+    s!"{s.toMachineState.returnData.data.toList} {s.toMachineState.memory.data.toList} {v.map (fun (l : Literal) => l.toNat)}"
 
 /-- EIP-214: a child call that violates static mode only fails the child: the caller gets
 0, its returndata is empty, and its output area is untouched. -/
 def test₁₀ :=
-  let violated : Except Exception (State × List Literal) := .error .StaticModeViolation
-  match finishChildCallOutcome stateEg₁ ∅ ⟨0⟩ ⟨2⟩ violated with
+  let code : YulContract := { functions := ∅, dispatcher := <s { sstore(0, 1) } > }
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let account : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let parent := stateEg₁.toSharedState
+  let parent := { parent with
+    returnData := ⟨#[99]⟩,
+    accountMap := parent.accountMap.insert target account }
+  match primCall 99 (.Ok parent ∅) .STATICCALL [⟨0⟩, targetAddress, ⟨0⟩, ⟨0⟩, ⟨0⟩, ⟨2⟩] with
   | .error e => s!"{repr e}"
   | .ok (s, v) =>
     s!"{s.toMachineState.returnData.data.toList} {s.toMachineState.memory.size} {v.map (fun (l : Literal) => l.toNat)}"
+
+def allCallOps : List PrimOp :=
+  [.CALL, .STATICCALL, .CALLCODE, .DELEGATECALL]
+
+def callOpName : PrimOp → String
+  | .CALL => "CALL"
+  | .STATICCALL => "STATICCALL"
+  | .CALLCODE => "CALLCODE"
+  | .DELEGATECALL => "DELEGATECALL"
+  | op => toString op
+
+def callArgs (op : PrimOp) (target value inOffset inSize outOffset outSize : Literal) :
+    List Literal :=
+  let valueArg : List Literal := if op == .CALL || op == .CALLCODE then [value] else []
+  [⟨0⟩, target] ++ valueArg ++ [inOffset, inSize, outOffset, outSize]
+
+def contractAccount (dispatcher : Stmt) : Account .Yul :=
+  { (Inhabited.default : Account .Yul) with code := { functions := ∅, dispatcher } }
+
+/-- The output range sets the parent's `MSIZE` on success, and the input range reaches farther
+when reverting. The child expands its own memory before `mload(0)` so a leaked parent byte at
+offset 0 would be readable, then writes above both ranges to verify separate child `MSIZE`. -/
+def callFrameTest (op : PrimOp) (reverts : Bool) : Bool := Id.run do
+  let dispatcher := <s {
+    let memorySize := msize()
+    let returnDataSize := returndatasize()
+    mstore8(32, 1)
+    let initialData := or(or(memorySize, returnDataSize), mload(0))
+    mstore8(0, 42)
+    mstore8(1, iszero(iszero(initialData)))
+    mstore8(511, 1)
+    if calldatasize() { revert(0, 2) }
+    return(0, 2)
+  } >
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let parent := stateEg₁.toSharedState
+  let parent := { parent with
+    memory := ⟨#[11]⟩, activeWords := ⟨2⟩, returnData := ⟨#[99]⟩,
+    accountMap := parent.accountMap.insert target (contractAccount dispatcher) }
+  let inputOffset : Literal := ⟨288⟩
+  let inputSize : Literal := ⟨if reverts then 1 else 0⟩
+  let outputOffset : Literal := ⟨130⟩
+  let outputSize : Literal := ⟨34⟩
+  let args := callArgs op targetAddress ⟨0⟩ inputOffset inputSize outputOffset outputSize
+  let .ok (.Ok afterCall _, [status]) := primCall 99 (.Ok parent ∅) op args | return false
+  return status.toNat == (if reverts then 0 else 1) &&
+    afterCall.activeWords.toNat == (if reverts then 10 else 6) &&
+    afterCall.returnData.data == #[42, 0] &&
+    afterCall.memory.data == #[11] ++ Array.replicate (outputOffset.toNat - 1) 0 ++ #[42, 0] &&
+    afterCall.substate.accessedAccounts.contains target &&
+    (afterCall.toMachineState.mload outputOffset).1 == UInt256.ofNat (42 * 2 ^ 248)
+
+/-- Output slicing copies `min(outSize, data.size)` bytes into parent memory without overwriting
+surrounding bytes, exposes the full child output in `returnData`, and expands `activeWords` from
+`outOffset` and `outSize` only when `outSize ≠ 0`. -/
+def callOutputSliceTest : Bool := Id.run do
+  let dispatcher := <s {
+    mstore8(0, 10)
+    mstore8(1, 20)
+    mstore8(2, 30)
+    mstore8(3, 40)
+    if calldatasize() { revert(0, 4) }
+    return(0, 4)
+  } >
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let base := stateEg₁.toSharedState
+  let parent := { base with
+    memory := ⟨#[1, 2, 3, 4, 5, 6]⟩, activeWords := ⟨1⟩,
+    accountMap := base.accountMap.insert target (contractAccount dispatcher) }
+  let runCase (op : PrimOp) (reverts : Bool) (outOffset outSize : Literal)
+      (expectedMemory : Array UInt8) (expectedWords : Nat) : Bool :=
+    let inSize : Literal := ⟨if reverts then 1 else 0⟩
+    let args := callArgs op targetAddress ⟨0⟩ ⟨0⟩ inSize outOffset outSize
+    match primCall 99 (.Ok parent ∅) op args with
+    | .ok (.Ok afterCall _, [status]) =>
+      status.toNat == (if reverts then 0 else 1) &&
+      afterCall.memory.data == expectedMemory &&
+      afterCall.returnData.data == #[10, 20, 30, 40] &&
+      afterCall.activeWords.toNat == expectedWords
+    | _ => false
+  return allCallOps.all fun op =>
+    [false, true].all fun reverts =>
+      runCase op reverts ⟨1⟩ ⟨2⟩ #[1, 10, 20, 4, 5, 6] 1 &&
+      runCase op reverts ⟨1000⟩ ⟨0⟩ #[1, 2, 3, 4, 5, 6] 1 &&
+      runCase op reverts ⟨1⟩ ⟨100⟩ #[1, 10, 20, 30, 40, 6] 4
+
+/-- Calls that return before child execution still expand parent memory, clear `returnData`, and
+mark the target account accessed without altering `accountMap`. -/
+def callEarlyReturnTest : Bool := Id.run do
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let absentAddress : Literal := ⟨99⟩
+  let absentTarget := AccountAddress.ofUInt256 absentAddress
+  let base := stateEg₁.toSharedState
+  let withTarget := { base with
+    returnData := ⟨#[99]⟩,
+    accountMap := base.accountMap.insert target (contractAccount <s { sstore(0, 1) } >) }
+  let checkEarly (parent : SharedState .Yul) (op : PrimOp)
+      (addr value inOff inSz outOff outSz : Literal) (expectedStatus : Nat) : Bool :=
+    let args := callArgs op addr value inOff inSz outOff outSz
+    match primCall 99 (.Ok parent ∅) op args with
+    | .ok (.Ok afterCall _, [status]) =>
+      status.toNat == expectedStatus &&
+      afterCall.activeWords.toNat == 10 &&
+      afterCall.returnData.data == #[] &&
+      afterCall.substate.accessedAccounts.contains (AccountAddress.ofUInt256 addr) &&
+      afterCall.accountMap == parent.accountMap
+    | _ => false
+  let insufficientBalance :=
+    ([.CALL, .CALLCODE] : List PrimOp).all fun op =>
+      checkEarly withTarget op targetAddress ⟨9999⟩ ⟨288⟩ ⟨1⟩ ⟨0⟩ ⟨0⟩ 0
+  let deepParent := { withTarget with executionEnv := { withTarget.executionEnv with depth := 1024 } }
+  let depthLimit :=
+    allCallOps.all fun op =>
+      checkEarly deepParent op targetAddress ⟨1⟩ ⟨0⟩ ⟨0⟩ ⟨288⟩ ⟨1⟩ 0
+  let absentParent := { base with returnData := ⟨#[99]⟩ }
+  let absentAccount :=
+    (absentParent.accountMap.get? absentTarget).isNone &&
+    allCallOps.all fun op =>
+      checkEarly absentParent op absentAddress ⟨0⟩ ⟨288⟩ ⟨1⟩ ⟨0⟩ ⟨0⟩ 1
+  return insufficientBalance && depthLimit && absentAccount
+
+/-- A child `returndatacopy` past the end of return data fails only the child, rolls back
+`accountMap`, clears parent `returnData`, expands parent memory, and records target access. -/
+def callChildOobReturnDataCopyTest : Bool := Id.run do
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let runCase (op : PrimOp) (dispatcher : Stmt) : Bool :=
+    let base := stateEg₁.toSharedState
+    let parent := { base with
+      executionEnv := { base.executionEnv with perm := true },
+      returnData := ⟨#[99]⟩,
+      accountMap := base.accountMap.insert target (contractAccount dispatcher) }
+    let args := callArgs op targetAddress ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨288⟩ ⟨1⟩
+    match primCall 99 (.Ok parent ∅) op args with
+    | .ok (.Ok afterCall _, [status]) =>
+      status.toNat == 0 &&
+      afterCall.accountMap == parent.accountMap &&
+      afterCall.returnData.data == #[] &&
+      afterCall.activeWords.toNat == 10 &&
+      afterCall.substate.accessedAccounts.contains target
+    | _ => false
+  let sstoreThenOob := <s {
+    sstore(0, 1)
+    returndatacopy(0, 0, 1)
+  } >
+  let oobOnly := <s {
+    returndatacopy(0, 0, 1)
+  } >
+  return allCallOps.all (fun op => runCase op sstoreThenOob) &&
+    runCase .STATICCALL oobOnly
+
+/-- Under EIP-214, `CALLCODE` with nonzero value succeeds in static mode because it transfers
+no value across accounts, while the child still inherits `perm = false`. -/
+def callcodeStaticValueTest : Bool := Id.run do
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let base := stateEg₁.toSharedState
+  let staticBase := { base with
+    executionEnv := { base.executionEnv with perm := false },
+    returnData := ⟨#[99]⟩ }
+  let args := callArgs .CALLCODE targetAddress ⟨1⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩
+  let readValueParent := { staticBase with
+    accountMap := staticBase.accountMap.insert target (contractAccount <s {
+      mstore(0, callvalue())
+      return(0, 32)
+    } >) }
+  let readValueOk :=
+    match primCall 99 (.Ok readValueParent ∅) .CALLCODE args with
+    | .ok (.Ok afterCall _, [status]) =>
+      status.toNat == 1 &&
+      afterCall.returnData.data == (⟨1⟩ : UInt256).toByteArray.data &&
+      afterCall.accountMap == readValueParent.accountMap
+    | _ => false
+  let writeParent := { staticBase with
+    accountMap := staticBase.accountMap.insert target (contractAccount <s {
+      sstore(0, 1)
+    } >) }
+  let writeBlocked :=
+    match primCall 99 (.Ok writeParent ∅) .CALLCODE args with
+    | .ok (.Ok afterCall _, [status]) =>
+      status.toNat == 0 &&
+      afterCall.returnData.data == #[] &&
+      afterCall.accountMap == writeParent.accountMap
+    | _ => false
+  return readValueOk && writeBlocked
+
+/-- `CALL` and `CALLCODE` with zero value succeed even when `codeOwner` is absent from
+`accountMap`, while `CALL` with positive value to an absent target inserts it and moves wei. -/
+def callZeroValueAndTransferTest : Bool := Id.run do
+  let base := stateEg₁.toSharedState
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let absentCaller := AccountAddress.ofUInt256 ⟨77⟩
+  let absentCallerParent := { base with
+    executionEnv := { base.executionEnv with codeOwner := absentCaller },
+    accountMap := base.accountMap.insert target (contractAccount <s { return(0, 0) } >) }
+  let zeroValueOk :=
+    (absentCallerParent.accountMap.get? absentCaller).isNone &&
+    ([.CALL, .CALLCODE] : List PrimOp).all fun op =>
+      let args := callArgs op targetAddress ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩
+      match primCall 99 (.Ok absentCallerParent ∅) op args with
+      | .ok (.Ok afterCall _, [status]) =>
+        status.toNat == 1 && afterCall.accountMap == absentCallerParent.accountMap
+      | _ => false
+  let absentTargetAddress : Literal := ⟨99⟩
+  let absentTarget := AccountAddress.ofUInt256 absentTargetAddress
+  let some callerBefore := base.accountMap.get? base.executionEnv.codeOwner | return false
+  let transferArgs := callArgs .CALL absentTargetAddress ⟨1⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩
+  let transferOk :=
+    (base.accountMap.get? absentTarget).isNone &&
+    match primCall 99 (.Ok base ∅) .CALL transferArgs with
+    | .ok (.Ok afterCall _, [status]) =>
+      match afterCall.accountMap.get? absentTarget,
+            afterCall.accountMap.get? base.executionEnv.codeOwner with
+      | .some created, .some callerAfter =>
+        status.toNat == 1 &&
+        created.balance == ⟨1⟩ &&
+        callerAfter.balance == callerBefore.balance - ⟨1⟩
+      | _, _ => false
+    | _ => false
+  return zeroValueOk && transferOk
+
+/-- Message calls reject argument lists longer than their EVM arity. -/
+def callExtraArgsRejectedTest : Bool :=
+  allCallOps.all fun op =>
+    let extraArgs := callArgs op ⟨32⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ++ [⟨0⟩]
+    match primCall 99 stateEg₁ op extraArgs with
+    | .error .InvalidArguments => true
+    | _ => false
+
+/-- When `activeWords = 2²⁵¹`, `activeWords ⋅ 32` wraps to `0` in `UInt256`, while `lookupMemory`
+compares in `ℕ` and still reads byte 0. -/
+def lookupMemoryHighActiveWordsTest : Bool := Id.run do
+  let base := stateEg₁.toSharedState
+  let parent := { base with
+    memory := ⟨#[11]⟩,
+    executionEnv := { base.executionEnv with depth := 1024 } }
+  let inOffset := UInt256.ofNat (UInt256.size - 1)
+  let args := callArgs .STATICCALL ⟨32⟩ ⟨0⟩ inOffset ⟨1⟩ ⟨0⟩ ⟨0⟩
+  let .ok (.Ok afterCall _, [status]) := primCall 99 (.Ok parent ∅) .STATICCALL args | return false
+  return status.toNat == 0 &&
+    afterCall.activeWords.toNat == 2 ^ 251 &&
+    afterCall.toMachineState.lookupMemory ⟨0⟩ == UInt256.ofNat (11 * 2 ^ 248)
 
 end Yul
 
@@ -1302,7 +1565,8 @@ def check (name actual expected : String) : IO Bool := do
   return ok
 
 def main : IO UInt32 := do
-  let results ← [
+  let mut results : Array Bool := #[]
+  for action in [
     check "test₁" s!"{test₁}" "[1 [(0, 42)], 2 [(0, 42)], 3 [], 4 []]",
     check "test₂" s!"{test₂}" "[1 [], 2 [(0, 21)], 3 [(0, 21)], 4 []]",
     check "test₃" s!"{test₃}" "Revert",
@@ -1313,7 +1577,22 @@ def main : IO UInt32 := do
     check "test₈" s!"{test₈}" "Revert [0, 0, 0, 0]",
     check "test₉" s!"{test₉}" "[1, 2, 3] [1, 2] [0]",
     check "test₁₀" s!"{test₁₀}" "[] 0 [0]"
-  ].mapM id
-  let failures := results.countP (· = false)
-  IO.println s!"{results.length - failures}/{results.length} checks passed"
+  ] do
+    results := results.push (← action)
+  for op in allCallOps do
+    for reverts in [false, true] do
+      results := results.push (← check s!"{callOpName op} call frame (reverts={reverts})"
+        (toString (callFrameTest op reverts)) "true")
+  for (name, ok) in [
+    ("callOutputSliceTest", callOutputSliceTest),
+    ("callEarlyReturnTest", callEarlyReturnTest),
+    ("callChildOobReturnDataCopyTest", callChildOobReturnDataCopyTest),
+    ("callcodeStaticValueTest", callcodeStaticValueTest),
+    ("callZeroValueAndTransferTest", callZeroValueAndTransferTest),
+    ("callExtraArgsRejectedTest", callExtraArgsRejectedTest),
+    ("lookupMemoryHighActiveWordsTest", lookupMemoryHighActiveWordsTest)
+  ] do
+    results := results.push (← check name (toString ok) "true")
+  let failures := results.foldl (fun n ok => if ok then n else n + 1) 0
+  IO.println s!"{results.size - failures}/{results.size} checks passed"
   return if failures = 0 then 0 else 1

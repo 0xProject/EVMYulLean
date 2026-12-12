@@ -68,6 +68,7 @@ def yulPrimOpDynamicGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) 
   | .ADDMOD | .MULMOD => Gmid
   | .BLOCKHASH => Gblockhash
   | .BLOBHASH => HASH_OPCODE_GAS
+  | .INVALID => shared.toMachineState.gasAvailable.toNat
   | _ => Gverylow
 
 example (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) :

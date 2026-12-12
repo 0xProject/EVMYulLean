@@ -27,6 +27,7 @@ import EvmYul.SharedStateOps
 import EvmYul.Semantics
 import EvmYul.Wheels
 import EvmYul.EllipticCurves
+import EvmYul.SpongeHash.Keccak256
 import EvmYul.UInt256
 import EvmYul.MachineState
 
@@ -608,7 +609,7 @@ def Lambda
   let n : UInt256 := (σ.get? s |>.option ⟨0⟩ (·.nonce)) - ⟨1⟩
   let lₐ ← L_A s n ζ i
   let a : AccountAddress := -- (94) (95)
-    (ffi.KEC lₐ).extract 12 32 /- 160 bits = 20 bytes -/
+    (EvmYul.SpongeHash.Keccak256.keccak256 lₐ).extract 12 32 /- 160 bits = 20 bytes -/
       |> fromByteArrayBigEndian |> Fin.ofNat _
 
   -- A* (97)
@@ -700,7 +701,7 @@ def Lambda
     let n := BE n.toNat
     match ζ with
       | none   => RLP <| .𝕃 [.𝔹 s, .𝔹 n]
-      | some ζ => .some <| BE 255 ++ s ++ ζ ++ ffi.KEC i
+      | some ζ => .some <| BE 255 ++ s ++ ζ ++ EvmYul.SpongeHash.Keccak256.keccak256 i
 
 /--
 Message cal

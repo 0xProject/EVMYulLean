@@ -25,6 +25,7 @@ import EvmYul.Maps.StorageMap
 
 import EvmYul.State.Account
 import EvmYul.State.AccountOps
+import EvmYul.SpongeHash.Keccak256
 
 namespace EvmYul
 
@@ -54,15 +55,16 @@ def AccountMap.decreaseBalance (τ : OperationType) (σ : AccountMap τ) (addr :
     | some acc =>
       if acc.balance < amount then .none else .some (σ.insert addr {acc with balance := acc.balance - amount})
 
-/--
-  Returns `none` in the case of an overflow below zero.
--/
+/-- Under Yellow Paper equation 125 and EIP-161, a transfer of `0` wei leaves `σ` unchanged: it
+succeeds even when `from_addr` is absent, and it does not create an empty account at `to_addr`.
+Returns `none` when a positive transfer exceeds `from_addr`'s balance or `from_addr` is absent. -/
 def AccountMap.transferBalance (τ : OperationType) (σ : AccountMap τ) (from_addr to_addr : AccountAddress) (amount : UInt256)
   : Option (AccountMap τ)
 :=
-  match (σ.decreaseBalance τ from_addr amount) with
-    | .none => .none
-    | .some σ' => σ'.increaseBalance τ to_addr amount
+  if amount = ⟨0⟩ then .some σ else
+    match (σ.decreaseBalance τ from_addr amount) with
+      | .none => .none
+      | .some σ' => σ'.increaseBalance τ to_addr amount
 
 def toExecute (τ : OperationType) (σ : AccountMap τ) (t : AccountAddress) : ToExecute τ :=
   if /- t is a precompiled account -/ t ∈ π then
@@ -85,7 +87,7 @@ def L_S (σ : PersistentAccountMap .EVM) : Array (ByteArray × ByteArray) :=
     .empty
  where
   p (addr : AccountAddress) (acc : PersistentAccountState .EVM) : ByteArray × ByteArray :=
-    (ffi.KEC addr.toByteArray, rlp acc)
+    (EvmYul.SpongeHash.Keccak256.keccak256 addr.toByteArray, rlp acc)
   rlp (acc : PersistentAccountState .EVM) :=
     Option.get! <|
       RLP <|

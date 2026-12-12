@@ -7,7 +7,7 @@ Dialect-independent effects of shared instructions, with bridges to the actual
 `step` functions. Stack/PC and Yul variable stores are administrative state.
 Code is deliberately not equated: bytecode and Yul ASTs have different types.
 Halting conventions are stated explicitly below; in particular Yul REVERT
-forgets its state, and STOP clears EVM returnData only.
+forgets its state, and STOP clears returnData (and H_return in Yul).
 -/
 namespace EvmYul.MetaSpec.DialectCommutation
 
@@ -209,7 +209,9 @@ def yulOutcome (i : Instruction) (s : SharedState .Yul) (vs : Yul.VarStore) :
     Except Yul.Exception (Yul.State × Option UInt256) :=
   let (s', v) := effect i s
   match i with
-  | .stop => .error (.YulHalt (.Ok s' vs) ⟨0⟩)
+  | .stop =>
+    let m' := (s'.toMachineState.setReturnData .empty).setHReturn .empty
+    .error (.YulHalt (.Ok (withMachine s' m') vs) ⟨0⟩)
   | .ret .. => .error (.YulHalt (.Ok s' vs) ⟨1⟩)
   | .revert .. => .error (.Revert s'.H_return)
   | _ => .ok (.Ok s' vs, v)
