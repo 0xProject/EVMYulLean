@@ -8,6 +8,7 @@ import EvmYul.Yul.SizeLemmas
 import EvmYul.Yul.Exception
 import EvmYul.Yul.MessageCallCombinator
 import EvmYul.Yul.GasInterpreter
+import EvmYul.PurePrecompiles
 
 import EvmYul.Semantics
 
@@ -36,25 +37,27 @@ def reverse' : Except Yul.Exception (State × List Literal) → Except Yul.Excep
   | .error e => .error e
 
 def multifill' (vars : List Identifier) : Except Yul.Exception (State × List Literal) → Except Yul.Exception State
-  | .ok (s, rets) => .ok (s.multifill vars rets)
+  | .ok (s, rets) =>
+    if vars.length == rets.length then .ok (s.multifill vars rets)
+    else .error .InvalidArguments
   | .error e => .error e
 
 /-- Both memory ranges count toward the caller's `MSIZE`, even when no bytes are copied back. -/
-private def expandCallMemory
+def expandCallMemory
     (m : MachineState) (inOffset inSize outOffset outSize : UInt256) : MachineState :=
   let words := MachineState.M m.activeWords.toNat inOffset.toNat inSize.toNat
   { m with activeWords := .ofNat (MachineState.M words outOffset.toNat outSize.toNat) }
 
 /-- Each child starts with empty memory and, per EIP-211, empty return data. -/
-private def childMachineState (parent : MachineState) : MachineState :=
+def childMachineState (parent : MachineState) : MachineState :=
   { (default : MachineState) with gasAvailable := parent.gasAvailable }
 
-private def callOutput (parent : MachineState) (outOffset outSize : UInt256)
+def callOutput (parent : MachineState) (outOffset outSize : UInt256)
     (data : ByteArray) : MachineState :=
   let m := writeBytes data 0 parent outOffset.toNat (min outSize.toNat data.size)
   { m with returnData := data, H_return := .empty }
 
-private def buildContractCallEmptyReturnState
+def buildContractCallEmptyReturnState
     (s₀ : State) (accountMap₁ : Option (AccountMap .Yul)) (v : Literal) :
     Except Yul.Exception (State × List Literal) :=
   match s₀ with
@@ -69,7 +72,7 @@ private def buildContractCallEmptyReturnState
 
 /-- Restore `executionEnv` and replace `toMachineState` from `s₀` (whose `activeWords` already
 includes both call memory ranges), and copy the bounded output slice from `s₂`. -/
-private def finishChildCallSuccess
+def finishChildCallSuccess
     (s₀ s₂ : State) (varstore : VarStore) (outOffset outSize : UInt256) :
     Except Yul.Exception (State × List Literal) :=
   match s₀, s₂ with
@@ -85,7 +88,7 @@ private def finishChildCallSuccess
 /-- Roll back world state to `s₀` when a child message call reverts with `data`. Copy
 `min(outSize, data.size)` bytes of `data` to parent memory at `outOffset`, set `returnData` to
 `data` (EIP-140, EIP-211), and return `0`. -/
-private def finishChildCallRevert (s₀ : State) (outOffset outSize : UInt256) (data : ByteArray) :
+def finishChildCallRevert (s₀ : State) (outOffset outSize : UInt256) (data : ByteArray) :
     Except Yul.Exception (State × List Literal) :=
   match s₀ with
   | .OutOfFuel => .error .OutOfFuel
@@ -104,7 +107,7 @@ private def finishChildCallRevert (s₀ : State) (outOffset outSize : UInt256) (
   `RETURNDATACOPY` past the end of return data) roll back world state to `s₀` with empty return
   data and return `0`.
 Matches `res` first so `.error .OutOfFuel` reduces definitionally without inspecting `s₀`. -/
-private def finishChildCallOutcome {α : Type}
+def finishChildCallOutcome {α : Type}
     (s₀ : State) (varstore : VarStore) (outOffset outSize : UInt256)
     (res : Except Yul.Exception (State × α)) :
     Except Yul.Exception (State × List Literal) :=
@@ -117,19 +120,19 @@ private def finishChildCallOutcome {α : Type}
     buildContractCallEmptyReturnState s₀ .none ⟨0⟩
   | .error e => .error e
 
-private abbrev callMode? : Operation .Yul → Option YulCallMode
+abbrev callMode? : Operation .Yul → Option YulCallMode
   | .CALL => .some .Call
   | .STATICCALL => .some .StaticCall
   | .CALLCODE => .some .CallCode
   | .DELEGATECALL => .some .DelegateCall
   | _ => .none
 
-private inductive PreparedCall where
+inductive PreparedCall where
   | early (res : Except Yul.Exception (State × List Literal))
   | dispatch (parent : State) (outOffset outSize : UInt256)
       (codeOverride : Option YulContract) (child : State)
 
-private def parseCallArgs (mode : YulCallMode) (args : List Literal) : Option YulCallParams :=
+def parseCallArgs (mode : YulCallMode) (args : List Literal) : Option YulCallParams :=
   match mode with
   | .Call | .CallCode =>
     match args with
@@ -144,7 +147,20 @@ private def parseCallArgs (mode : YulCallMode) (args : List Literal) : Option Yu
               inOffset, inSize, outOffset, outSize }
     | _ => .none
 
-private def prepareMessageCall
+def computeCallAccountMap (mode : YulCallMode) (parentShared : SharedState .Yul)
+    (callParams : YulCallParams) : Option (AccountMap .Yul) :=
+  match mode with
+  | .Call =>
+    parentShared.accountMap.transferBalance .Yul
+      parentShared.executionEnv.codeOwner callParams.target callParams.value
+  | .CallCode =>
+    let callerBalance :=
+      (parentShared.accountMap.get? parentShared.executionEnv.codeOwner).option
+        ⟨0⟩ (·.balance)
+    if callerBalance < callParams.value then .none else .some parentShared.accountMap
+  | .DelegateCall | .StaticCall => .some parentShared.accountMap
+
+def prepareMessageCall
     (mode : YulCallMode) (sharedState : SharedState .Yul) (varstore : VarStore)
     (args : List Literal) : PreparedCall :=
   match parseCallArgs mode args with
@@ -162,44 +178,64 @@ private def prepareMessageCall
             callParams.inOffset callParams.inSize callParams.outOffset callParams.outSize
           substate := sharedState.substate.addAccessedAccount address }
       let parent : State := .Ok parentShared varstore
-      let accountMap₁Opt : Option (AccountMap .Yul) :=
-        match mode with
-        | .Call =>
-          parentShared.accountMap.transferBalance .Yul
-            parentShared.executionEnv.codeOwner address callParams.value
-        | .CallCode =>
-          let callerBalance :=
-            (parentShared.accountMap.get? parentShared.executionEnv.codeOwner).option
-              ⟨0⟩ (·.balance)
-          if callerBalance < callParams.value then .none else .some parentShared.accountMap
-        | .DelegateCall | .StaticCall => .some parentShared.accountMap
-      match accountMap₁Opt with
+      match computeCallAccountMap mode parentShared callParams with
       | .none => .early (buildContractCallEmptyReturnState parent .none ⟨0⟩)
       | .some accountMap₁ =>
         if parentShared.executionEnv.depth ≥ 1024 then
           .early (buildContractCallEmptyReturnState parent .none ⟨0⟩)
         else
-          match parentShared.accountMap.get? address with
-          | .none =>
-            .early (buildContractCallEmptyReturnState parent
-              (if mode = .Call then .some accountMap₁ else .none) ⟨1⟩)
-          | .some yulContract =>
+          match PrecompiledContract.ofAddress? address with
+          | .some .identity =>
             let calldata₁ :=
               parentShared.memory.readWithPadding callParams.inOffset.toNat callParams.inSize.toNat
-            let executionEnv₁ :=
-              { prepareChildCallEnv mode parentShared.executionEnv callParams calldata₁ with
-                code := yulContract.code }
-            let sharedState₁ : SharedState .Yul :=
-              { parentShared with
-                executionEnv := executionEnv₁
-                toMachineState := childMachineState parentShared.toMachineState
-                accountMap := accountMap₁ }
-            let codeOverride : Option YulContract :=
-              match mode with
-              | .Call | .StaticCall => .none
-              | .CallCode | .DelegateCall => .some yulContract.code
-            .dispatch parent callParams.outOffset callParams.outSize codeOverride
-              (.Ok sharedState₁ default)
+            let out := PurePrecompiles.identityOutput calldata₁
+            .early (.ok (.Ok { parentShared with
+                toMachineState := callOutput parentShared.toMachineState
+                  callParams.outOffset callParams.outSize out
+                accountMap := if mode = .Call then accountMap₁ else parentShared.accountMap }
+              varstore, [⟨1⟩]))
+          | .some .expmod =>
+            let calldata₁ :=
+              parentShared.memory.readWithPadding callParams.inOffset.toNat callParams.inSize.toNat
+            match PurePrecompiles.runYulExpMod calldata₁ with
+            | .some out =>
+              .early (.ok (.Ok { parentShared with
+                  toMachineState := callOutput parentShared.toMachineState
+                    callParams.outOffset callParams.outSize out
+                  accountMap := if mode = .Call then accountMap₁ else parentShared.accountMap }
+                varstore, [⟨1⟩]))
+            | .none =>
+              .early (buildContractCallEmptyReturnState parent .none ⟨0⟩)
+          | .some _ =>
+            .early (.error .InvalidInstruction)
+          | .none =>
+            match parentShared.accountMap.get? address with
+            | .none =>
+              .early (buildContractCallEmptyReturnState parent
+                (if mode = .Call then .some accountMap₁ else .none) ⟨1⟩)
+            | .some yulContract =>
+              let calldata₁ :=
+                parentShared.memory.readWithPadding callParams.inOffset.toNat callParams.inSize.toNat
+              let executionEnv₁ :=
+                { prepareChildCallEnv mode parentShared.executionEnv callParams calldata₁ with
+                  code := yulContract.code }
+              let sharedState₁ : SharedState .Yul :=
+                { parentShared with
+                  executionEnv := executionEnv₁
+                  toMachineState := childMachineState parentShared.toMachineState
+                  accountMap := accountMap₁ }
+              let codeOverride : Option YulContract :=
+                match mode with
+                | .Call | .StaticCall => .none
+                | .CallCode | .DelegateCall => .some yulContract.code
+              .dispatch parent callParams.outOffset callParams.outSize codeOverride
+                (.Ok sharedState₁ default)
+
+/-- Returns the body of the first case whose literal equals `cond`, or `none`. -/
+def selectSwitchCase (cond : Literal) : List (Literal × List Stmt) → Option (List Stmt)
+  | [] => .none
+  | (val, stmts) :: cases' =>
+    if val = cond then .some stmts else selectSwitchCase cond cases'
 
 mutual
 
@@ -268,12 +304,15 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
             match fOpt with
             | .none => .error (.MissingContractFunction (yulFunctionNameOption.getD ".none"))
             | .some f =>
-              let s₁ := 👌 s.initcall f.params args
-              match exec fuel' (.Block f.body) codeOverride s₁ with
-                | .error e => .error e
-                | .ok s₂ =>
-                  let s₃ := s₂.reviveJump.overwrite? s |>.setStore s
-                  .ok (s₃, List.map s₂.lookup! f.rets)
+              if f.params.length != args.length then
+                .error .InvalidArguments
+              else
+                let s₁ := 👌 s.initcall f.params f.rets args
+                match exec fuel' (.Block f.body) codeOverride s₁ with
+                  | .error e => .error e
+                  | .ok s₂ =>
+                    let s₃ := s₂.reviveJump.overwrite? s |>.setStore s
+                    .ok (s₃, List.map s₂.lookup! f.rets)
 
   /--
     `callDispatcher` calls the dispatcher of an external contract.
@@ -285,7 +324,7 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
       | 0 => .error .OutOfFuel
       | .succ fuel' =>
           let f := FunctionDefinition.Def [] [] [s.executionEnv.code.dispatcher]
-          let s₁ := 👌 s.initcall f.params []
+          let s₁ := 👌 s.initcall f.params f.rets []
           match exec fuel' (.Block f.body) codeOverride s₁ with
           | .error e => .error e
           | .ok s₂ =>
@@ -317,12 +356,6 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
       | 0 => .error .OutOfFuel
       | .succ fuel' => multifill' vars (call fuel' args yulFunctionName codeOverride s)
     | .error e => .error e
-
-  /-- Returns the body of the first case whose literal equals `cond`, or `none`. -/
-  def selectSwitchCase (cond : Literal) : List (Literal × List Stmt) → Option (List Stmt)
-    | [] => .none
-    | (val, stmts) :: cases' =>
-      if val = cond then .some stmts else selectSwitchCase cond cases'
 
   /--
     `eval` evaluates an expression.
@@ -366,17 +399,22 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
             | .ok s₁@(.Ok _ _) => exec fuel' (.Block stmts) codeOverride s₁
             | .ok s₁ => .ok s₁
 
-        | .Let vars exprOption =>
-            match exprOption with
-              | .none => .ok (List.foldr (λ var s ↦ s.insert var ⟨0⟩) s vars)
-              | .some expr =>
-                match expr with
-                  | .Call (Sum.inl prim) args =>
-                    execPrimCall fuel' prim vars (reverse' (evalArgs fuel' args.reverse codeOverride s))
-                  | .Call (Sum.inr yulFunctionName) args =>
-                    execCall fuel' yulFunctionName vars codeOverride (reverse' (evalArgs fuel' args.reverse codeOverride s))
-                  | .Var identifier => .ok (s.insert vars.head! s[identifier]!) -- It should be safe to call head! here if the Yul code is parsed correctly.
-                  | .Lit literal => .ok (s.insert vars.head! literal) -- It should be safe to call head! here if the Yul code is parsed correctly.
+        | .Let vars .none =>
+          .ok (s.zeroFill vars)
+        | .Let vars (.some expr) | .Assign vars expr =>
+          match expr with
+            | .Call (Sum.inl prim) args =>
+              execPrimCall fuel' prim vars (reverse' (evalArgs fuel' args.reverse codeOverride s))
+            | .Call (Sum.inr yulFunctionName) args =>
+              execCall fuel' yulFunctionName vars codeOverride (reverse' (evalArgs fuel' args.reverse codeOverride s))
+            | .Var identifier =>
+              match vars with
+              | [v] => .ok (s.insert v s[identifier]!)
+              | _ => .error .InvalidArguments
+            | .Lit literal =>
+              match vars with
+              | [v] => .ok (s.insert v literal)
+              | _ => .error .InvalidArguments
 
         | .If cond body =>
           match eval fuel' cond codeOverride s with
@@ -665,6 +703,7 @@ theorem primCall_call_child_revert_rolls_back
     (yulContract : Account .Yul)
     (hPerm : shared₀.executionEnv.perm = true)
     (hDepth : shared₀.executionEnv.depth < 1024)
+    (hNotPrecompile : PrecompiledContract.ofAddress? (AccountAddress.ofUInt256 addrArg) = none)
     (hTarget : shared₀.accountMap.get? (AccountAddress.ofUInt256 addrArg) = some yulContract)
     (hCode : yulContract.code.dispatcher = .Block [
       .ExprStmtCall (.Call (.inl .SSTORE) [.Lit ⟨0⟩, .Lit ⟨1⟩]),
@@ -689,9 +728,9 @@ theorem primCall_call_child_revert_rolls_back
         (⟨0⟩ : UInt256).toNat (⟨1⟩ : UInt256).toNat = ⟨#[7]⟩ := by
     decide
   rw [primCall.eq_def]
-  simp only [prepareMessageCall, parseCallArgs, AccountMap.transferBalance,
-    hDepth', hTarget, Operation.System.injEq, List.mem_cons, List.not_mem_nil, reduceCtorEq,
-    or_self, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
+  simp only [prepareMessageCall, computeCallAccountMap, parseCallArgs, AccountMap.transferBalance,
+    hDepth', hNotPrecompile, hTarget, Operation.System.injEq, List.mem_cons, List.not_mem_nil,
+    reduceCtorEq, or_self, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
   rw [callDispatcher_ok, hCode, exec_block_cons, exec_block_cons]
   rw [show fuel + 8 = (fuel + 2) + 6 from by omega, exec_sstore_ok _ _ _ _ _ _ (by exact hPerm)]
   dsimp only
@@ -711,6 +750,7 @@ theorem primCall_staticCall_child_staticViolation_rolls_back
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hDepth : shared₀.executionEnv.depth < 1024)
+    (hNotPrecompile : PrecompiledContract.ofAddress? (AccountAddress.ofUInt256 addrArg) = none)
     (hTarget : shared₀.accountMap.get? (AccountAddress.ofUInt256 addrArg) = some yulContract)
     (hCode : yulContract.code.dispatcher =
       .ExprStmtCall (.Call (.inl .SSTORE) [.Lit ⟨0⟩, .Lit ⟨1⟩])) :
@@ -725,7 +765,7 @@ theorem primCall_staticCall_child_staticViolation_rolls_back
                 returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
   have hDepth' : ¬ shared₀.executionEnv.depth ≥ 1024 := Nat.not_le_of_lt hDepth
   rw [primCall.eq_def]
-  simp only [prepareMessageCall, parseCallArgs, hDepth', hTarget,
+  simp only [prepareMessageCall, computeCallAccountMap, parseCallArgs, hDepth', hNotPrecompile, hTarget,
     Operation.System.injEq, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_self,
     false_and, and_false, ↓reduceIte]
   rw [callDispatcher_ok, hCode, exec_block_cons]
@@ -740,6 +780,7 @@ theorem primCall_call_child_invalidInstruction_rolls_back
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hDepth : shared₀.executionEnv.depth < 1024)
+    (hNotPrecompile : PrecompiledContract.ofAddress? (AccountAddress.ofUInt256 addrArg) = none)
     (hTarget : shared₀.accountMap.get? (AccountAddress.ofUInt256 addrArg) = some yulContract)
     (hCode : yulContract.code.dispatcher = .Block [
       .ExprStmtCall (.Call (.inl .SSTORE) [.Lit ⟨0⟩, .Lit ⟨1⟩]),
@@ -756,9 +797,9 @@ theorem primCall_call_child_invalidInstruction_rolls_back
                 returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
   have hDepth' : ¬ shared₀.executionEnv.depth ≥ 1024 := Nat.not_le_of_lt hDepth
   rw [primCall.eq_def]
-  simp only [prepareMessageCall, parseCallArgs, AccountMap.transferBalance,
-    hDepth', hTarget, Operation.System.injEq, List.mem_cons, List.not_mem_nil, reduceCtorEq,
-    or_self, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
+  simp only [prepareMessageCall, computeCallAccountMap, parseCallArgs, AccountMap.transferBalance,
+    hDepth', hNotPrecompile, hTarget, Operation.System.injEq, List.mem_cons, List.not_mem_nil,
+    reduceCtorEq, or_self, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
   rw [callDispatcher_ok, hCode, exec_block_cons, exec_block_cons]
   cases hPerm : shared₀.executionEnv.perm
   · rw [exec_sstore_staticViolation _ _ _ _ _ _ (by exact hPerm)]
@@ -778,6 +819,7 @@ theorem primCall_call_child_invalidMemoryAccess_rolls_back
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hDepth : shared₀.executionEnv.depth < 1024)
+    (hNotPrecompile : PrecompiledContract.ofAddress? (AccountAddress.ofUInt256 addrArg) = none)
     (hTarget : shared₀.accountMap.get? (AccountAddress.ofUInt256 addrArg) = some yulContract)
     (hCode : yulContract.code.dispatcher = .Block [
       .ExprStmtCall (.Call (.inl .SSTORE) [.Lit ⟨0⟩, .Lit ⟨1⟩]),
@@ -794,9 +836,9 @@ theorem primCall_call_child_invalidMemoryAccess_rolls_back
                 returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
   have hDepth' : ¬ shared₀.executionEnv.depth ≥ 1024 := Nat.not_le_of_lt hDepth
   rw [primCall.eq_def]
-  simp only [prepareMessageCall, parseCallArgs, AccountMap.transferBalance,
-    hDepth', hTarget, Operation.System.injEq, List.mem_cons, List.not_mem_nil, reduceCtorEq,
-    or_self, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
+  simp only [prepareMessageCall, computeCallAccountMap, parseCallArgs, AccountMap.transferBalance,
+    hDepth', hNotPrecompile, hTarget, Operation.System.injEq, List.mem_cons, List.not_mem_nil,
+    reduceCtorEq, or_self, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
   rw [callDispatcher_ok, hCode, exec_block_cons, exec_block_cons]
   cases hPerm : shared₀.executionEnv.perm
   · rw [show fuel + 9 = (fuel + 3) + 6 from by omega,
@@ -808,6 +850,80 @@ theorem primCall_call_child_invalidMemoryAccess_rolls_back
     rw [exec_returndatacopy_oob]
     · rfl
     · exact Nat.zero_lt_one
+
+-- ============================================================================
+--  SYMBOLIC CONTROL-FLOW TRANSITION LEMMAS
+-- ============================================================================
+
+/-- Any statement executed from a `.Checkpoint` state short-circuits immediately. -/
+theorem exec_checkpoint (fuel : ℕ) (stmt : Stmt) (codeOverride : Option YulContract) (j : Jump) :
+    exec (fuel + 1) stmt codeOverride (.Checkpoint j) = .ok (.Checkpoint j) := by
+  rw [exec.eq_def]
+
+/-- A block whose leading statement produces a `.Checkpoint` skips all remaining statements. -/
+theorem exec_block_short_circuit_checkpoint (fuel : ℕ) (st : Stmt) (sts : List Stmt)
+    (codeOverride : Option YulContract) (shared : EvmYul.SharedState .Yul) (store : VarStore)
+    (j : Jump) (h : exec fuel st codeOverride (.Ok shared store) = .ok (.Checkpoint j)) :
+    exec (fuel + 1) (.Block (st :: sts)) codeOverride (.Ok shared store) = .ok (.Checkpoint j) := by
+  rw [exec_block_cons, h]
+
+/-- A `switch` whose condition matches a case branch runs that branch as a block. -/
+theorem switch_selected (fuel : ℕ) (cond : Expr) (cases' : List (Literal × List Stmt))
+    (default' : List Stmt) (codeOverride : Option YulContract)
+    (shared : EvmYul.SharedState .Yul) (store : VarStore)
+    (s₁ : State) (v : Literal) (branch : List Stmt)
+    (hEval : eval fuel cond codeOverride (.Ok shared store) = .ok (s₁, v))
+    (hSelect : selectSwitchCase v cases' = .some branch) :
+    exec (fuel + 1) (.Switch cond cases' default') codeOverride (.Ok shared store) =
+      exec fuel (.Block branch) codeOverride s₁ := by
+  rw [exec.eq_def]
+  dsimp only
+  rw [hEval]
+  dsimp only
+  rw [hSelect]
+
+/-- A `leave` inside a `for`-loop body exits the loop while preserving the `.Leave` checkpoint. -/
+theorem loop_leave (fuel : ℕ) (cond : Expr) (post body : List Stmt)
+    (codeOverride : Option YulContract)
+    (shared shared₂ : EvmYul.SharedState .Yul) (store store₂ : VarStore)
+    (s₁ : State) (x : Literal)
+    (hCond : eval fuel cond codeOverride (.Ok shared store) = .ok (s₁, x))
+    (hNe : x ≠ ⟨0⟩)
+    (hBody : exec fuel (.Block body) codeOverride s₁ = .ok (.Checkpoint (.Leave shared₂ store₂))) :
+    loop (fuel + 2) cond post body codeOverride (.Ok shared store) =
+      .ok (.Checkpoint (.Leave shared₂ store₂)) := by
+  rw [loop.eq_def]
+  dsimp only [State.mkOk]
+  rw [hCond]
+  dsimp only
+  rw [ite_eq_right hNe, hBody]
+  rfl
+
+/-- A function body ending in a `.Leave` checkpoint restores the caller's varstore and returns
+the callee's return-variable values from the checkpoint store. -/
+theorem call_leave (fuel : ℕ) (args : List Literal) (fn : YulFunctionName)
+    (codeOverride : Option YulContract)
+    (shared shared₂ : EvmYul.SharedState .Yul) (store store₂ : VarStore)
+    (yulContract : Account .Yul) (f : FunctionDefinition)
+    (hOwner : shared.accountMap.get? shared.executionEnv.codeOwner = .some yulContract)
+    (hFn : (codeOverride.getD yulContract.code).functions.lookup fn = .some f)
+    (hArity : f.params.length = args.length)
+    (hBody : exec fuel (.Block f.body) codeOverride
+      (👌 ((State.Ok shared store).initcall f.params f.rets args)) =
+        .ok (.Checkpoint (.Leave shared₂ store₂))) :
+    call (fuel + 1) args (.some fn) codeOverride (.Ok shared store) =
+      .ok (.Ok shared₂ store, List.map (State.Ok shared₂ store₂).lookup! f.rets) := by
+  rw [call.eq_def]
+  dsimp only
+  rw [hOwner]
+  dsimp only
+  rw [hFn]
+  dsimp only
+  have hArity' : ¬ ((f.params.length != args.length) = true) := by
+    rw [hArity]
+    simp
+  rw [ite_eq_right hArity', hBody]
+  rfl
 
 end Yul
 

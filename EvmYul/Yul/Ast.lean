@@ -17,11 +17,6 @@ open EvmYul UInt256
 abbrev Literal := UInt256
 -- def Identifier := String
 
-instance : ToString Identifier := inferInstanceAs (ToString String)
-
-instance : Inhabited Identifier := ⟨""⟩
-instance : DecidableEq Identifier := String.decEq
-
 abbrev PrimOp := Operation .Yul
 
 def stringOfPrimOp : PrimOp → String := toString ∘ repr
@@ -47,6 +42,7 @@ mutual
   inductive Stmt where
     | Block : List Stmt → Stmt
     | Let : List Identifier → Option Expr → Stmt
+    | Assign : List Identifier → Expr → Stmt
     | ExprStmtCall : Expr → Stmt
     | Switch : Expr → List (Literal × List Stmt) → List Stmt → Stmt
     | For : Expr → List Stmt → List Stmt → Stmt

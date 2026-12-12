@@ -16,6 +16,11 @@ def multifill (vars : List Identifier) (vals : List Literal) : Yul.State → Yul
   | s@(Ok _ _) => (List.zip vars vals).foldr (λ (var, val) s ↦ s.insert var val) s
   | s => s
 
+/-- Initialize a list of variables to `0` in the varstore. -/
+def zeroFill (vars : List Identifier) : Yul.State → Yul.State
+  | s@(Ok _ _) => vars.foldr (λ var s ↦ s.insert var ⟨0⟩) s
+  | s => s
+
 -- | Overwrite the EvmYul.Yul.State state of some state.
 def setSharedState (sharedState : EvmYul.SharedState .Yul) : Yul.State → Yul.State
   | Ok _ store => Ok sharedState store
@@ -52,10 +57,10 @@ def diverge : Yul.State → Yul.State
   | Ok _ _ => .OutOfFuel
   | s => s
 
--- | Initialize function parameters and return values in varstore.
-def initcall (params : List Identifier) (args : List Literal) : Yul.State → Yul.State
+-- | Initialize return variables to `0` first, then bind function parameters in a fresh varstore.
+def initcall (params rets : List Identifier) (args : List Literal) : Yul.State → Yul.State
   | s@(Ok _ _) =>
-    let s₁ := s.setStore default
+    let s₁ := (s.setStore default).zeroFill rets
     s₁.multifill params args
   | s => s
 
@@ -93,13 +98,17 @@ def overwrite? (s s' : Yul.State) : Yul.State :=
 --  STATE QUERIES
 -- ============================================================================
 
--- | Lookup the literal associated with an variable in the varstore, returning 0 if not found.
-def lookup! (var : Identifier) : Yul.State → Literal
-  | Ok _ store => (store.lookup var).get!
-  | Checkpoint (.Continue _ store) => (store.lookup var).get!
-  | Checkpoint (.Break _ store) => (store.lookup var).get!
-  | Checkpoint (.Leave _ store) => (store.lookup var).get!
-  | _ => ⟨0⟩
+/-- Look up the literal bound to `var` in the varstore, returning `none` if absent or `OutOfFuel`. -/
+def lookup? (var : Identifier) : Yul.State → Option Literal
+  | Ok _ store => store.lookup var
+  | Checkpoint (.Continue _ store) => store.lookup var
+  | Checkpoint (.Break _ store) => store.lookup var
+  | Checkpoint (.Leave _ store) => store.lookup var
+  | OutOfFuel => none
+
+/-- Look up the literal bound to `var` in the varstore, defaulting to `0` if absent. -/
+def lookup! (var : Identifier) (s : Yul.State) : Literal :=
+  (s.lookup? var).getD ⟨0⟩
 
 -- ============================================================================
 --  STATE NOTATION
@@ -165,7 +174,7 @@ notation:65 s:64 "🏪⟦" s' "⟧" => Yul.State.setStore s s'
 notation:65 s:64 "🇪⟦" sharedState "⟧" => Yul.State.setSharedState sharedState s
 notation:65 "🪫" s:64 => Yul.State.diverge s
 notation:65 "👌" s:64 => Yul.State.mkOk s
-notation:65 s:64 "☎️⟦" params "," args "⟧" => Yul.State.initcall params args s
+notation:65 s:64 "☎️⟦" params "," rets "," args "⟧" => Yul.State.initcall params rets args s
 notation:65 s:64 "✏️⟦" s' "⟧?"  => Yul.State.overwrite? s s'
 notation:64 (priority := high) "🧟" s:max => Yul.State.reviveJump s
 
