@@ -52,6 +52,21 @@ def setStatic (s : State) (p : Bool) : State :=
                         }
     .Ok sharedState' varstore
 
+/-- Both memory ranges count toward the caller's `MSIZE`, even if no bytes are copied back. -/
+private def expandCallMemory (s : State) (inOffset inSize outOffset outSize : UInt256) : State :=
+  let m := s.toMachineState
+  let words := MachineState.M m.activeWords.toNat inOffset.toNat inSize.toNat
+  s.setMachineState { m with activeWords := .ofNat (MachineState.M words outOffset.toNat outSize.toNat) }
+
+/-- Each child starts with empty memory and, per EIP-211, empty returndata. -/
+private def childMachineState (parent : MachineState) : MachineState :=
+  { (default : MachineState) with gasAvailable := parent.gasAvailable }
+
+private def callOutput (parent : MachineState) (outOffset outSize : UInt256)
+    (data : ByteArray) : MachineState :=
+  let m := writeBytes data 0 parent outOffset.toNat (min outSize.toNat data.size)
+  { m with returnData := data, H_return := .empty }
+
 def buildContractCallEmptyReturnState (s₀ : State) (accountMap₁ : Option (AccountMap .Yul)) (v : Literal) : Except Yul.Exception (State × List Literal) :=
     match s₀ with
     | .OutOfFuel => .error .OutOfFuel
@@ -67,16 +82,13 @@ def buildContractCallEmptyReturnState (s₀ : State) (accountMap₁ : Option (Ac
 def finishChildCallSuccess
     (s₀ s₂ : State) (varstore : VarStore) (outOffset outSize : UInt256) :
     Except Yul.Exception (State × List Literal) :=
-  let memory₃ := s₂.toMachineState.H_return.copySlice 0 s₀.toMachineState.memory outOffset.toNat (min outSize.toNat s₂.toMachineState.H_return.size)
   match s₂ with
   | .OutOfFuel => .error .OutOfFuel
   | .Checkpoint j => .ok (.Checkpoint j, [⟨0⟩])
   | .Ok sharedState₂ _ =>
     let executionEnv₃ := restoreParentCallEnv s₀.executionEnv sharedState₂.executionEnv
     let sharedState₃ := { sharedState₂ with
-                            memory := memory₃,
-                            returnData := s₂.toMachineState.H_return,
-                            H_return := ByteArray.empty,
+                            toMachineState := callOutput s₀.toMachineState outOffset outSize sharedState₂.H_return,
                             executionEnv := executionEnv₃ }
     .ok (.Ok sharedState₃ varstore, [⟨1⟩])
 
@@ -89,14 +101,13 @@ def finishChildCallRevert (s₀ : State) (outOffset outSize : UInt256) (data : B
   | .OutOfFuel => .error .OutOfFuel
   | .Checkpoint j => .ok (.Checkpoint j, [⟨0⟩])
   | .Ok sharedState₀ varstore =>
-    let memory₁ := data.copySlice 0 sharedState₀.memory outOffset.toNat (min outSize.toNat data.size)
-    .ok (.Ok { sharedState₀ with memory := memory₁, H_return := ByteArray.empty, returnData := data }
+    .ok (.Ok { sharedState₀ with toMachineState := callOutput sharedState₀.toMachineState outOffset outSize data }
       varstore, [⟨0⟩])
 
 /-- Unified child message-call outcome handler across `.CALL`, `.STATICCALL`, `.CALLCODE`, and `.DELEGATECALL`:
     - normal completion or `.YulHalt` restores parent environment via `finishChildCallSuccess` and returns `1`,
     - child `.Revert data` rolls back world state to `s₀`, exposes `data` via `finishChildCallRevert`, and returns `0`,
-    - child `.StaticModeViolation` rolls back world state to `s₀`, with empty returndata, and returns `0`. -/
+    - child `.StaticModeViolation` or `.InvalidInstruction` rolls back world state to `s₀`, with empty returndata, and returns `0`. -/
 def finishChildCallOutcome {α : Type}
     (s₀ : State) (varstore : VarStore) (outOffset outSize : UInt256)
     (res : Except Yul.Exception (State × α)) :
@@ -106,7 +117,7 @@ def finishChildCallOutcome {α : Type}
     finishChildCallSuccess s₀ s₂ varstore outOffset outSize
   | .error (.Revert data) =>
     finishChildCallRevert s₀ outOffset outSize data
-  | .error .StaticModeViolation =>
+  | .error .StaticModeViolation | .error .InvalidInstruction =>
     buildContractCallEmptyReturnState s₀ .none ⟨0⟩
   | .error e => .error e
 
@@ -125,15 +136,15 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
         match args with
           | gas_arg :: address_arg :: value :: inOffset :: inSize :: outOffset :: outSize :: _ =>
             if ¬s₀.executionEnv.perm ∧ value ≠ ⟨0⟩ then throw .StaticModeViolation
+            let parent := expandCallMemory s₀ inOffset inSize outOffset outSize
             let address := AccountAddress.ofUInt256 address_arg
-            let calldata₁ := s₀.toMachineState.memory.readWithPadding inOffset.toNat inSize.toNat
             let accountMap₁Opt := (s₀.sharedState.accountMap.transferBalance .Yul s₀.executionEnv.codeOwner address value)
             match accountMap₁Opt with
               | .none =>
-                buildContractCallEmptyReturnState s₀ .none ⟨0⟩
+                buildContractCallEmptyReturnState parent .none ⟨0⟩
               | .some accountMap₁ =>
                 if s₀.executionEnv.depth ≥ 1024 then
-                  buildContractCallEmptyReturnState s₀ .none ⟨0⟩
+                  buildContractCallEmptyReturnState parent .none ⟨0⟩
                 else
                   match s₀ with
                   | .OutOfFuel => .error .OutOfFuel
@@ -141,8 +152,9 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
                   | .Ok sharedState varstore =>
                       match s₀.sharedState.accountMap.get? address with
                         | .none =>
-                          buildContractCallEmptyReturnState s₀ accountMap₁ ⟨1⟩
+                          buildContractCallEmptyReturnState parent accountMap₁ ⟨1⟩
                         | .some yulContract =>
+                          let calldata₁ := sharedState.memory.readWithPadding inOffset.toNat inSize.toNat
                           let callParams : YulCallParams := {
                             gas := gas_arg, target := address, value := value,
                             inOffset := inOffset, inSize := inSize, outOffset := outOffset, outSize := outSize
@@ -151,19 +163,19 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
                                                     code := yulContract.code }
                           let sharedState₁ := { sharedState with
                                                   executionEnv := executionEnv₁,
-                                                  memory := ByteArray.mk #[],
+                                                  toMachineState := childMachineState sharedState.toMachineState,
                                                   accountMap := accountMap₁ }
                           let s₁ : State := .Ok sharedState₁ default
-                          finishChildCallOutcome s₀ varstore outOffset outSize (callDispatcher fuel₁ .none s₁)
+                          finishChildCallOutcome parent varstore outOffset outSize (callDispatcher fuel₁ .none s₁)
           | _ => .error .InvalidArguments
       | .STATICCALL =>
         match args with
           | gas_arg :: address_arg :: inOffset :: inSize :: outOffset :: outSize :: _ =>
             let s₀Static : State := setStatic s₀ false
+            let parent := expandCallMemory s₀ inOffset inSize outOffset outSize
             let address := AccountAddress.ofUInt256 address_arg
-            let calldata₁ := s₀Static.toMachineState.memory.readWithPadding inOffset.toNat inSize.toNat
             if s₀Static.toSharedState.executionEnv.depth ≥ 1024 then
-              buildContractCallEmptyReturnState s₀ .none ⟨0⟩
+              buildContractCallEmptyReturnState parent .none ⟨0⟩
             else
               match s₀Static with
               | .OutOfFuel => .error .OutOfFuel
@@ -171,8 +183,9 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
               | .Ok sharedState varstore =>
                   match s₀Static.sharedState.accountMap.get? address with
                     | .none =>
-                        buildContractCallEmptyReturnState s₀ .none ⟨1⟩
+                        buildContractCallEmptyReturnState parent .none ⟨1⟩
                     | .some yulContract =>
+                      let calldata₁ := sharedState.memory.readWithPadding inOffset.toNat inSize.toNat
                       let callParams : YulCallParams := {
                         gas := gas_arg, target := address, value := ⟨0⟩,
                         inOffset := inOffset, inSize := inSize, outOffset := outOffset, outSize := outSize
@@ -181,23 +194,23 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
                                                 code := yulContract.code }
                       let sharedState₁ := { sharedState with
                                               executionEnv := executionEnv₁,
-                                              memory := ByteArray.mk #[] }
+                                              toMachineState := childMachineState sharedState.toMachineState }
                       let s₁ : State := .Ok sharedState₁ default
-                      finishChildCallOutcome s₀ varstore outOffset outSize (callDispatcher fuel₁ .none s₁)
+                      finishChildCallOutcome parent varstore outOffset outSize (callDispatcher fuel₁ .none s₁)
           | _ => .error .InvalidArguments
       | .CALLCODE =>
         match args with
           | gas_arg :: address_arg :: value :: inOffset :: inSize :: outOffset :: outSize :: _ =>
             if ¬s₀.executionEnv.perm ∧ value ≠ ⟨0⟩ then throw .StaticModeViolation
+            let parent := expandCallMemory s₀ inOffset inSize outOffset outSize
             let address := AccountAddress.ofUInt256 address_arg
-            let calldata₁ := s₀.toMachineState.memory.readWithPadding inOffset.toNat inSize.toNat
             let accountMap₁Opt := (s₀.sharedState.accountMap.transferBalance .Yul s₀.executionEnv.codeOwner s₀.executionEnv.codeOwner value)
             match accountMap₁Opt with
               | .none =>
-                  buildContractCallEmptyReturnState s₀ .none ⟨0⟩
+                  buildContractCallEmptyReturnState parent .none ⟨0⟩
               | .some accountMap₁ =>
                 if s₀.executionEnv.depth ≥ 1024 then
-                  buildContractCallEmptyReturnState s₀ accountMap₁ ⟨0⟩
+                  buildContractCallEmptyReturnState parent accountMap₁ ⟨0⟩
                 else
                   match s₀ with
                   | .OutOfFuel => .error .OutOfFuel
@@ -205,8 +218,9 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
                   | .Ok sharedState varstore =>
                       match s₀.sharedState.accountMap.get? address with
                         | .none =>
-                            buildContractCallEmptyReturnState s₀ accountMap₁ ⟨1⟩
+                            buildContractCallEmptyReturnState parent accountMap₁ ⟨1⟩
                         | .some yulContract =>
+                          let calldata₁ := sharedState.memory.readWithPadding inOffset.toNat inSize.toNat
                           let callParams : YulCallParams := {
                             gas := gas_arg, target := address, value := value,
                             inOffset := inOffset, inSize := inSize, outOffset := outOffset, outSize := outSize
@@ -215,18 +229,18 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
                                                     code := yulContract.code }
                           let sharedState₁ := { sharedState with
                                                   executionEnv := executionEnv₁,
-                                                  memory := ByteArray.mk #[],
+                                                  toMachineState := childMachineState sharedState.toMachineState,
                                                   accountMap := accountMap₁ }
                           let s₁ : State := .Ok sharedState₁ default
-                          finishChildCallOutcome s₀ varstore outOffset outSize (callDispatcher fuel₁ yulContract.code s₁)
+                          finishChildCallOutcome parent varstore outOffset outSize (callDispatcher fuel₁ yulContract.code s₁)
           | _ => .error .InvalidArguments
       | .DELEGATECALL =>
         match args with
           | gas_arg :: address_arg :: inOffset :: inSize :: outOffset :: outSize :: _ =>
+            let parent := expandCallMemory s₀ inOffset inSize outOffset outSize
             let address := AccountAddress.ofUInt256 address_arg
-            let calldata₁ := s₀.toMachineState.memory.readWithPadding inOffset.toNat inSize.toNat
             if s₀.executionEnv.depth ≥ 1024 then
-              buildContractCallEmptyReturnState s₀ .none ⟨0⟩
+              buildContractCallEmptyReturnState parent .none ⟨0⟩
             else
               match s₀ with
               | .OutOfFuel => .error .OutOfFuel
@@ -234,8 +248,9 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
               | .Ok sharedState varstore =>
                   match s₀.sharedState.accountMap.get? address with
                     | .none =>
-                      buildContractCallEmptyReturnState s₀ .none ⟨1⟩
+                      buildContractCallEmptyReturnState parent .none ⟨1⟩
                     | .some yulContract =>
+                      let calldata₁ := sharedState.memory.readWithPadding inOffset.toNat inSize.toNat
                       let callParams : YulCallParams := {
                         gas := gas_arg, target := address, value := s₀.executionEnv.weiValue,
                         inOffset := inOffset, inSize := inSize, outOffset := outOffset, outSize := outSize
@@ -244,9 +259,9 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
                                                 code := yulContract.code }
                       let sharedState₁ := { sharedState with
                                               executionEnv := executionEnv₁,
-                                              memory := ByteArray.mk #[] }
+                                              toMachineState := childMachineState sharedState.toMachineState }
                       let s₁ : State := .Ok sharedState₁ default
-                      finishChildCallOutcome s₀ varstore outOffset outSize (callDispatcher fuel₁ yulContract.code s₁)
+                      finishChildCallOutcome parent varstore outOffset outSize (callDispatcher fuel₁ yulContract.code s₁)
           | _ => .error .InvalidArguments
       | _ => match step prim .none s₀ args with
               | .ok (s, lit) => .ok (s, lit.toList)
@@ -562,8 +577,7 @@ theorem finishChildCallOutcome_revert_rolls_back {α : Type}
     finishChildCallOutcome (.Ok shared₀ varstore) varstore outOffset outSize
       (.error (.Revert data) : Except Yul.Exception (State × α)) =
     .ok (.Ok { shared₀ with
-                memory := data.copySlice 0 shared₀.memory outOffset.toNat
-                  (min outSize.toNat data.size)
+                memory := data.write 0 shared₀.memory outOffset.toNat (min outSize.toNat data.size)
                 H_return := ByteArray.empty
                 returnData := data } varstore, [⟨0⟩]) := by
   rfl
@@ -573,6 +587,14 @@ theorem finishChildCallOutcome_staticViolation_rolls_back {α : Type}
     (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore) (outOffset outSize : UInt256) :
     finishChildCallOutcome (.Ok shared₀ varstore) varstore outOffset outSize
       (.error .StaticModeViolation : Except Yul.Exception (State × α)) =
+    .ok (.Ok { shared₀ with H_return := ByteArray.empty, returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
+  rfl
+
+/-- Child `.InvalidInstruction` in `finishChildCallOutcome` rolls back world state to `s₀` and pushes `0`. -/
+theorem finishChildCallOutcome_invalidInstruction_rolls_back {α : Type}
+    (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore) (outOffset outSize : UInt256) :
+    finishChildCallOutcome (.Ok shared₀ varstore) varstore outOffset outSize
+      (.error .InvalidInstruction : Except Yul.Exception (State × α)) =
     .ok (.Ok { shared₀ with H_return := ByteArray.empty, returnData := ByteArray.empty } varstore, [⟨0⟩]) := by
   rfl
 

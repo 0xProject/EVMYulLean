@@ -49,7 +49,7 @@ structure Account (τ : OperationType) extends PersistentAccountState τ where
 deriving BEq, Inhabited
 
 def PersistentAccountState.codeHash (self : PersistentAccountState .EVM) : UInt256 :=
-  .ofNat <| fromByteArrayBigEndian (ffi.KEC self.code)
+  .ofNat <| fromByteArrayBigEndian (EvmYul.SpongeHash.Keccak256.keccak256 self.code)
 
 def Account.codeHash (self : (Account .EVM)) : UInt256 :=
   self.toPersistentAccountState.codeHash

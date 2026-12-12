@@ -34,7 +34,10 @@ def execQuadOp (f : Primop.Quaternary) : Transformer
   | _, _            => throw .InvalidArguments
 
 def executionEnvOp (op : ExecutionEnv .Yul → UInt256) : Transformer :=
-  λ yulState _ ↦ .ok (yulState, .some <| op yulState.executionEnv)
+  λ yulState lits ↦
+    match lits with
+    | [] => .ok (yulState, .some <| op yulState.executionEnv)
+    | _ => .error .InvalidArguments
 
 def unaryExecutionEnvOp (op : ExecutionEnv .Yul → UInt256 → UInt256) : Transformer :=
   λ yulState lits ↦
@@ -130,7 +133,7 @@ def log0Op : Transformer :=
     match lits with
       | [a, b] =>
         .ok <| yulLogOp yulState a b #[]
-      | _ => .ok (yulState, none)
+      | _ => .error .InvalidArguments
 
 def log1Op : Transformer :=
   λ yulState lits ↦

@@ -3,6 +3,7 @@ import Mathlib.Data.Finset.Basic
 import EvmYul.State.BlockHeader
 import EvmYul.State.Transaction
 import EvmYul.State.Withdrawal
+import EvmYul.SpongeHash.Keccak256
 
 namespace EvmYul
 
@@ -76,7 +77,7 @@ def deserializeBlock
   let (hash, header, transactionTrieRoot, ts, withdrawalTrieRoot, ws) ←
     Option.toExceptWith (.BlockException .RLP_STRUCTURES_ENCODING) do
       let .inr [headerRLP, transactionsRLP, _, withdrawalsRLP] ← oneStepRLP rlp | none
-      let hash : UInt256 := .ofNat <| fromByteArrayBigEndian <| ffi.KEC headerRLP
+      let hash : UInt256 := .ofNat <| fromByteArrayBigEndian <| EvmYul.SpongeHash.Keccak256.keccak256 headerRLP
       let header ← deserializeRLP headerRLP
       let (.inr transactions) ← oneStepRLP transactionsRLP | none
       let getTrieSnd (t : ByteArray) : Option ByteArray := do

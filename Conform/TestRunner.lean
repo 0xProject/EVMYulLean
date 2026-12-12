@@ -8,6 +8,7 @@ import EvmYul.State.TransactionOps
 import EvmYul.State.Withdrawal
 
 import EvmYul.Maps.AccountMap
+import EvmYul.SpongeHash.Keccak256
 
 import EvmYul.Pretty
 import EvmYul.Wheels
@@ -270,14 +271,14 @@ def validateTransaction
 
   let h_T := -- (318)
     match T with
-      | .legacy _ => ffi.KEC T_RLP
-      | _ => ffi.KEC <| ByteArray.mk #[T.type] ++ T_RLP
+      | .legacy _ => EvmYul.SpongeHash.Keccak256.keccak256 T_RLP
+      | _ => EvmYul.SpongeHash.Keccak256.keccak256 <| ByteArray.mk #[T.type] ++ T_RLP
 
   let (S_T : AccountAddress) ← -- (323)
     match ECDSARECOVER h_T (ByteArray.mk #[.ofNat v]) T.base.r T.base.s with
       | .ok s =>
         pure <| Fin.ofNat _ <| fromByteArrayBigEndian <|
-          (ffi.KEC s).extract 12 32 /- 160 bits = 20 bytes -/
+          (EvmYul.SpongeHash.Keccak256.keccak256 s).extract 12 32 /- 160 bits = 20 bytes -/
       | .error s => throw <| .SenderRecoverError s
 
   -- "Also, with a slight abuse of notation ... "

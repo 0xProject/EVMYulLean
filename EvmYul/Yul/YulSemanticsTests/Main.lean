@@ -1286,6 +1286,38 @@ def test₁₀ :=
   | .ok (s, v) =>
     s!"{s.toMachineState.returnData.data.toList} {s.toMachineState.memory.size} {v.map (fun (l : Literal) => l.toNat)}"
 
+/-- The output range sets the parent's `MSIZE` on success. The input range reaches farther
+    in the revert case. The child writes above both ranges to check that its `MSIZE` is separate. -/
+def callFrameTest (op : PrimOp) (reverts : Bool) : Bool := Id.run do
+  let code : YulContract := { functions := ∅, dispatcher := <s {
+    let memorySize := msize()
+    let returnDataSize := returndatasize()
+    let initialData := or(or(memorySize, returnDataSize), mload(0))
+    mstore8(0, 42)
+    mstore8(1, iszero(iszero(initialData)))
+    mstore8(511, 1)
+    if calldatasize() { revert(0, 2) }
+    return(0, 2)
+  } > }
+  let parent := stateEg₁.toSharedState
+  let targetAddress : Literal := ⟨32⟩
+  let target := AccountAddress.ofUInt256 targetAddress
+  let account : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let parent := { parent with
+    memory := ⟨#[11]⟩, activeWords := ⟨2⟩, returnData := ⟨#[99]⟩,
+    accountMap := parent.accountMap.insert target account }
+  let inputOffset : Literal := ⟨288⟩
+  let inputSize : Literal := ⟨if reverts then 1 else 0⟩
+  let outputOffset : Literal := ⟨130⟩
+  let outputSize : Literal := ⟨34⟩
+  let value : List Literal := if op == .CALL || op == .CALLCODE then [⟨0⟩] else []
+  let args := [⟨0⟩, targetAddress] ++ value ++ [inputOffset, inputSize, outputOffset, outputSize]
+  let .ok (.Ok afterCall _, [status]) := primCall 99 (.Ok parent ∅) op args | return false
+  return status.toNat == (if reverts then 0 else 1) &&
+    afterCall.activeWords.toNat == (if reverts then 10 else 6) &&
+    afterCall.returnData.data == #[42, 0] &&
+    afterCall.memory.data == #[11] ++ Array.replicate (outputOffset.toNat - 1) 0 ++ #[42, 0]
+
 end Yul
 
 end EvmYul
@@ -1314,6 +1346,11 @@ def main : IO UInt32 := do
     check "test₉" s!"{test₉}" "[1, 2, 3] [1, 2] [0]",
     check "test₁₀" s!"{test₁₀}" "[] 0 [0]"
   ].mapM id
+  let mut results := results
+  for op in [EvmYul.Operation.CALL, .STATICCALL, .CALLCODE, .DELEGATECALL] do
+    for reverts in [false, true] do
+      results := (← check s!"{repr op} call frame (reverts={reverts})"
+        (toString (callFrameTest op reverts)) "true") :: results
   let failures := results.countP (· = false)
   IO.println s!"{results.length - failures}/{results.length} checks passed"
   return if failures = 0 then 0 else 1
