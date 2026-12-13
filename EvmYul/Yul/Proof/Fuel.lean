@@ -432,8 +432,8 @@ private theorem mono_succ {fuel : Nat} (ih : Mono fuel) (ihBelow : ∀ n, fuel =
     | succ n => exact loop_succ_succ (ihBelow n rfl) condition post body code s
 
 theorem mono (fuel : Nat) : Mono fuel := by
-  induction fuel using Nat.strong_induction_on with
-  | _ fuel ih =>
+  induction fuel using Nat.strongRecOn with
+  | ind fuel ih =>
       cases fuel with
       | zero => exact mono_zero
       | succ n => exact mono_succ (ih n (Nat.lt_succ_self n)) fun m hm => ih m (by omega)

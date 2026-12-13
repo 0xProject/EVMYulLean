@@ -31,7 +31,7 @@ private theorem uint256_ofNat_zero_toNat : (UInt256.ofNat 0).toNat = 0 := by
   simp [UInt256.ofNat, UInt256.toNat]
 
 private theorem uint256_ofNat_ite_zero_sub_le (p : Prop) [Decidable p]
-    {g₁ g : UInt256} (c : ℕ) (hgas : g₁.toNat ≤ g.toNat) :
+    {g₁ g : UInt256} (c : Nat) (hgas : g₁.toNat ≤ g.toNat) :
     (UInt256.ofNat (if p then 0 else g₁.toNat - c)).toNat ≤ g.toNat := by
   by_cases hp : p
   · rw [ite_eq_left hp, uint256_ofNat_zero_toNat]; exact Nat.zero_le _
@@ -39,13 +39,13 @@ private theorem uint256_ofNat_ite_zero_sub_le (p : Prop) [Decidable p]
       (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.lt_of_le_of_lt hgas g.toNat_lt_size))]
     exact Nat.le_trans (Nat.sub_le _ _) hgas
 
-private theorem uint256_sub_ofNat_toNat_eq (g : UInt256) (cost : ℕ) (h : cost ≤ g.toNat) :
+private theorem uint256_sub_ofNat_toNat_eq (g : UInt256) (cost : Nat) (h : cost ≤ g.toNat) :
     (g - UInt256.ofNat cost).toNat = g.toNat - cost := by
   have hlt : cost < UInt256.size := Nat.lt_of_le_of_lt h g.toNat_lt_size
   have hcost : (UInt256.ofNat cost).toNat = cost := UInt256.toNat_ofNat_of_lt hlt
   rw [UInt256.sub_toNat_of_le (by rw [hcost]; exact h), hcost]
 
-private theorem uint256_sub_ofNat_toNat_le (g : UInt256) (cost : ℕ) (h : cost ≤ g.toNat) :
+private theorem uint256_sub_ofNat_toNat_le (g : UInt256) (cost : Nat) (h : cost ≤ g.toNat) :
     (g - UInt256.ofNat cost).toNat ≤ g.toNat := by
   rw [uint256_sub_ofNat_toNat_eq g cost h]
   exact Nat.sub_le _ _
@@ -64,7 +64,7 @@ private theorem beq_outOfFuel_eq_false {e : EVM.ExecutionException} (h : e ≠ .
     (e == .OutOfFuel) = false := by
   cases e <;> first | exact absurd rfl h | rfl
 
-theorem L_lt_of_pos {g cost : ℕ} (hg : 0 < g) (hcost : 0 < cost) :
+theorem L_lt_of_pos {g cost : Nat} (hg : 0 < g) (hcost : 0 < cost) :
     L (g - cost) < g := by
   unfold L
   omega
@@ -361,7 +361,7 @@ private theorem log4Op_ok_gas {s s' : State} (h : log4Op s = .ok s') :
   | none => rw [hpop] at h; cases h
   | some p => rcases p with ⟨st, μ₀, μ₁, μ₂, μ₃, μ₄, μ₅⟩; rw [hpop] at h; cases h; rfl
 
-private theorem dup_ok_gas (n : ℕ) {s s' : State} (h : EvmYul.dup n s = .ok s') :
+private theorem dup_ok_gas (n : Nat) {s s' : State} (h : EvmYul.dup n s = .ok s') :
     s'.gasAvailable = s.gasAvailable := by
   unfold EvmYul.dup at h
   split at h
@@ -370,7 +370,7 @@ private theorem dup_ok_gas (n : ℕ) {s s' : State} (h : EvmYul.dup n s = .ok s'
     · cases h; rfl
     · cases h
 
-private theorem swap_ok_gas (n : ℕ) {s s' : State} (h : EvmYul.swap n s = .ok s') :
+private theorem swap_ok_gas (n : Nat) {s s' : State} (h : EvmYul.swap n s = .ok s') :
     s'.gasAvailable = s.gasAvailable := by
   unfold EvmYul.swap at h
   dsimp only at h
@@ -658,14 +658,14 @@ private theorem log3Op_ne_outOfFuel (s : State) : log3Op s ≠ .error .OutOfFuel
 private theorem log4Op_ne_outOfFuel (s : State) : log4Op s ≠ .error .OutOfFuel := by
   unfold log4Op; cases s.stack.pop6 <;> (intro h; cases h)
 
-private theorem dup_ne_outOfFuel (n : ℕ) (s : State) :
+private theorem dup_ne_outOfFuel (n : Nat) (s : State) :
     EvmYul.dup n s ≠ .error .OutOfFuel := by
   unfold EvmYul.dup
   split
   · intro h; cases h
   · split <;> (intro h; cases h)
 
-private theorem swap_ne_outOfFuel (n : ℕ) (s : State) :
+private theorem swap_ne_outOfFuel (n : Nat) (s : State) :
     EvmYul.swap n s ≠ .error .OutOfFuel := by
   unfold EvmYul.swap; dsimp only; split <;> (intro h; cases h)
 
@@ -903,7 +903,7 @@ private theorem elim_guard_not_local {α ε : Type} {c : Prop} [Decidable c] {e 
   cases h
 
 private theorem X_Z_ok_bounds {vj : Array UInt256} {w : Operation .EVM} {s mid : State}
-    {cost₂ : ℕ} {fork : Fork}
+    {cost₂ : Nat} {fork : Fork}
     (h : X_Z vj w s fork = .ok (mid, cost₂)) :
     δ w ≠ none ∧
     (δ w).getD 0 ≤ s.stack.length ∧
@@ -989,7 +989,7 @@ private theorem except_bind_ne_outOfFuel {α β : Type}
 
 /-! ## Gas non-increase across all mutually recursive interpreter functions -/
 
-private structure GasNonInc (fuel : ℕ) : Prop where
+private structure GasNonInc (fuel : Nat) : Prop where
   call : ∀ {gasCost blobVersionedHashes gas source recipient t value value'
       inOffset inSize outOffset outSize permission s fork x s'},
     gasCost ≤ s.gasAvailable.toNat →
@@ -1033,8 +1033,8 @@ private theorem gasNonInc_zero : GasNonInc 0 where
   Lambda h := by rw [EVM.Lambda.eq_def] at h; cases h
   Θ h := by rw [EVM.Θ.eq_def] at h; cases h
 
-private theorem gasNonInc_call_succ {fuel : ℕ} (ih : GasNonInc fuel)
-    {gasCost : ℕ} {blobVersionedHashes : List ByteArray}
+private theorem gasNonInc_call_succ {fuel : Nat} (ih : GasNonInc fuel)
+    {gasCost : Nat} {blobVersionedHashes : List ByteArray}
     {gas source recipient t value value' inOffset inSize outOffset outSize : UInt256}
     {permission : Bool} {s : State} {fork : Fork} {x : UInt256} {s' : State}
     (hgas : gasCost ≤ s.gasAvailable.toNat)
@@ -1045,7 +1045,7 @@ private theorem gasNonInc_call_succ {fuel : ℕ} (ih : GasNonInc fuel)
     s'.gasAvailable.toNat < s.gasAvailable.toNat := by
   rw [EVM.call.eq_def] at h
   dsimp only [Bind.bind, Except.bind] at h
-  set callgas := Ccallgas (AccountAddress.ofUInt256 t) (AccountAddress.ofUInt256 recipient)
+  let callgas := Ccallgas (AccountAddress.ofUInt256 t) (AccountAddress.ofUInt256 recipient)
     value gas s.accountMap s.toMachineState s.substate fork
   have hcg_toNat : (UInt256.ofNat callgas).toNat = callgas :=
     UInt256.toNat_ofNat_of_lt (Nat.lt_trans (Nat.lt_of_lt_of_le hcg_lt hgas) s.gasAvailable.toNat_lt_size)
@@ -1074,8 +1074,8 @@ private theorem gasNonInc_call_succ {fuel : ℕ} (ih : GasNonInc fuel)
     rw [UInt256.add_toNat_of_lt hsum_lt, hsub, hcg_toNat]
     omega
 
-private theorem gasNonInc_step_succ {fuel : ℕ} (ih : GasNonInc fuel)
-    {cost₂ : ℕ} {op : Operation .EVM} {arg : Option (UInt256 × Nat)}
+private theorem gasNonInc_step_succ {fuel : Nat} (ih : GasNonInc fuel)
+    {cost₂ : Nat} {op : Operation .EVM} {arg : Option (UInt256 × Nat)}
     {mid : State} {fork : Fork} {post : State}
     (hcost : cost₂ = C' mid op fork)
     (hgas : cost₂ ≤ mid.gasAvailable.toNat)
@@ -1099,7 +1099,8 @@ private theorem gasNonInc_step_succ {fuel : ℕ} (ih : GasNonInc fuel)
         simp only [hpop] at h
         have hcost_ge : 32000 ≤ cost₂ := by
           rw [hcost]; unfold C' GasConstants.Gcreate; dsimp only; omega
-        set g1 := mid.gasAvailable - UInt256.ofNat cost₂
+        let g1 := mid.gasAvailable - UInt256.ofNat cost₂
+        have hg1 : g1.toNat = mid.gasAvailable.toNat - cost₂ := hsub
         have hL_le : L g1.toNat ≤ g1.toNat := Nat.sub_le _ _
         have hL_toNat : (UInt256.ofNat (L g1.toNat)).toNat = L g1.toNat :=
           UInt256.toNat_ofNat_of_lt (by omega)
@@ -1142,7 +1143,8 @@ private theorem gasNonInc_step_succ {fuel : ℕ} (ih : GasNonInc fuel)
         simp only [hpop] at h
         have hcost_ge : 32000 ≤ cost₂ := by
           rw [hcost]; unfold C' GasConstants.Gcreate; dsimp only; omega
-        set g1 := mid.gasAvailable - UInt256.ofNat cost₂
+        let g1 := mid.gasAvailable - UInt256.ofNat cost₂
+        have hg1 : g1.toNat = mid.gasAvailable.toNat - cost₂ := hsub
         have hL_le : L g1.toNat ≤ g1.toNat := Nat.sub_le _ _
         have hL_toNat : (UInt256.ofNat (L g1.toNat)).toNat = L g1.toNat :=
           UInt256.toNat_ofNat_of_lt (by omega)
@@ -1256,7 +1258,7 @@ private theorem gasNonInc_step_succ {fuel : ℕ} (ih : GasNonInc fuel)
     have hpos : 0 < cost₂ := by rw [hcost]; exact C'_pos_of_non_halting mid _ fork hδ hnh
     omega
 
-private theorem gasNonInc_succ {fuel : ℕ} (ih : GasNonInc fuel) : GasNonInc (fuel + 1) where
+private theorem gasNonInc_succ {fuel : Nat} (ih : GasNonInc fuel) : GasNonInc (fuel + 1) where
   call := gasNonInc_call_succ ih
   step := gasNonInc_step_succ ih
   X {vj s fork res} h := by
@@ -1342,7 +1344,7 @@ private theorem gasNonInc_succ {fuel : ℕ} (ih : GasNonInc fuel) : GasNonInc (f
           have hg' : g₂ = g' := congrArg (fun t => t.2.2.1) (Except.ok.inj h)
           rw [← hg']; exact hgas
 
-private theorem gasNonInc (fuel : ℕ) : GasNonInc fuel := by
+private theorem gasNonInc (fuel : Nat) : GasNonInc fuel := by
   induction fuel with
   | zero => exact gasNonInc_zero
   | succ f ih => exact gasNonInc_succ ih
@@ -1350,7 +1352,7 @@ private theorem gasNonInc (fuel : ℕ) : GasNonInc fuel := by
 /-! ## Mutual fuel adequacy by strong induction on gas -/
 
 private theorem call_ne_outOfFuel_of_theta
-    {f : ℕ} {gasCost : ℕ} {blobVersionedHashes : List ByteArray}
+    {f : Nat} {gasCost : Nat} {blobVersionedHashes : List ByteArray}
     {gas source recipient t value value' inOffset inSize outOffset outSize : UInt256}
     {permission : Bool} {s : State} {fork : Fork}
     (hΘ : ∀ (A' : Substate),
@@ -1376,13 +1378,13 @@ private theorem call_ne_outOfFuel_of_theta
   · rw [ite_eq_right hcond]
     intro h; cases h
 
-private theorem X_ne_outOfFuel_aux (n : ℕ) :
-    ∀ (f : ℕ) (vj : Array UInt256) (s : State) (fork : Fork),
+private theorem X_ne_outOfFuel_aux (n : Nat) :
+    ∀ (f : Nat) (vj : Array UInt256) (s : State) (fork : Fork),
       s.gasAvailable.toNat = n →
       n + 2 < f →
       EVM.X f vj s fork ≠ .error .OutOfFuel := by
-  induction n using Nat.strong_induction_on with
-  | _ n ih =>
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
     have hΞ_lt :
         ∀ {cA gbh blks σ σ₀} {g : UInt256} {A I fork f},
           g.toNat < n → g.toNat + 3 < f →
@@ -1645,12 +1647,12 @@ private theorem X_ne_outOfFuel_aux (n : ℕ) :
             dsimp only
             split <;> (intro h; cases h)
 
-theorem X_ne_outOfFuel {f : ℕ} {vj : Array UInt256} {s : State} {fork : Fork}
+theorem X_ne_outOfFuel {f : Nat} {vj : Array UInt256} {s : State} {fork : Fork}
     (hf : s.gasAvailable.toNat + 2 < f) :
     EVM.X f vj s fork ≠ .error .OutOfFuel :=
   X_ne_outOfFuel_aux s.gasAvailable.toNat f vj s fork rfl hf
 
-theorem Ξ_ne_outOfFuel {f : ℕ}
+theorem Ξ_ne_outOfFuel {f : Nat}
     {createdAccounts : Std.TreeSet AccountAddress compare}
     {genesisBlockHeader : BlockHeader} {blocks : ProcessedBlocks}
     {σ σ₀ : AccountMap .EVM} {g : UInt256} {A : Substate} {I : ExecutionEnv .EVM} {fork : Fork}
@@ -1665,7 +1667,7 @@ theorem Ξ_ne_outOfFuel {f : ℕ}
     intro r _
     cases r <;> (intro h; cases h)
 
-theorem Θ_ne_outOfFuel {f : ℕ}
+theorem Θ_ne_outOfFuel {f : Nat}
     {blobVersionedHashes : List ByteArray}
     {createdAccounts : Std.TreeSet AccountAddress compare}
     {genesisBlockHeader : BlockHeader} {blocks : ProcessedBlocks}
@@ -1696,7 +1698,7 @@ theorem Θ_ne_outOfFuel {f : ℕ}
         | revert _ _ => intro h; cases h
         | success tup _ => rcases tup with ⟨_, _, _, _⟩; intro h; cases h
 
-theorem Lambda_ne_outOfFuel {f : ℕ}
+theorem Lambda_ne_outOfFuel {f : Nat}
     {blobVersionedHashes : List ByteArray}
     {createdAccounts : Std.TreeSet AccountAddress compare}
     {genesisBlockHeader : BlockHeader} {blocks : ProcessedBlocks}
@@ -1726,8 +1728,8 @@ theorem Lambda_ne_outOfFuel {f : ℕ}
         | revert _ _ => intro h; cases h
         | success tup _ => rcases tup with ⟨_, _, _, _⟩; intro h; cases h
 
-theorem Υ_ne_outOfFuel {f : ℕ}
-    {σ : AccountMap .EVM} {H_f : ℕ} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
+theorem Υ_ne_outOfFuel {f : Nat}
+    {σ : AccountMap .EVM} {H_f : Nat} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
     {blocks : ProcessedBlocks} {T : Transaction} {S_T : AccountAddress}
     {chainId : UInt256} {fork : Fork}
     (hf : T.base.gasLimit.toNat + 4 < f) :
@@ -1784,7 +1786,7 @@ def Ξ_total
 /-- Total, fuel-free wrapper for `EVM.Υ` supplying adequate fuel `T.base.gasLimit.toNat + 5`. -/
 def Υ_total
     (σ : AccountMap .EVM)
-    (H_f : ℕ)
+    (H_f : Nat)
     (H : BlockHeader)
     (genesisBlockHeader : BlockHeader)
     (blocks : ProcessedBlocks)
@@ -1829,7 +1831,7 @@ theorem Ξ_total_iff_XiExec
 
 theorem Υ_total_ne_outOfFuel
     (σ : AccountMap .EVM)
-    (H_f : ℕ)
+    (H_f : Nat)
     (H : BlockHeader)
     (genesisBlockHeader : BlockHeader)
     (blocks : ProcessedBlocks)
@@ -1843,7 +1845,7 @@ theorem Υ_total_ne_outOfFuel
 
 theorem Υ_total_iff_UpsilonExec
     (σ : AccountMap .EVM)
-    (H_f : ℕ)
+    (H_f : Nat)
     (H : BlockHeader)
     (genesisBlockHeader : BlockHeader)
     (blocks : ProcessedBlocks)

@@ -1,5 +1,3 @@
-import Mathlib.Data.Finmap
-
 import EvmYul.Yul.Ast
 import EvmYul.Yul.State
 import EvmYul.Yul.PrimOps
@@ -239,7 +237,7 @@ def selectSwitchCase (cond : Literal) : List (Literal × List Stmt) → Option (
 
 mutual
 
-def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Literal) : Except Yul.Exception (State × List Literal) :=
+def primCall (fuel : Nat) (s₀ : State) (prim : Operation .Yul) (args : List Literal) : Except Yul.Exception (State × List Literal) :=
   do
     match fuel, s₀ with
     | 0, _ => .error .OutOfFuel
@@ -300,7 +298,7 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
               match yulFunctionNameOption with
                 | .none => .some (FunctionDefinition.Def [] [] [code.dispatcher])
                 | .some yulFunctionName =>
-                    code.functions.lookup yulFunctionName
+                    code.functions.get? yulFunctionName
             match fOpt with
             | .none => .error (.MissingContractFunction (yulFunctionNameOption.getD ".none"))
             | .some f =>
@@ -335,7 +333,7 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
   -- error when coarity is > 0 in (1) and when coarity is > 1 in all other
   -- cases.
 
-  def evalPrimCall (fuel : ℕ) (prim : PrimOp) : Except Yul.Exception (State × List Literal) → Except Yul.Exception (State × Literal)
+  def evalPrimCall (fuel : Nat) (prim : PrimOp) : Except Yul.Exception (State × List Literal) → Except Yul.Exception (State × Literal)
     | .ok (s, args) => head' (primCall fuel s prim args)
     | .error e => .error e
 
@@ -346,7 +344,7 @@ def primCall (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Li
       | .succ fuel' => head' (call fuel' args f codeOverride s)
     | .error e => .error e
 
-  def execPrimCall (fuel : ℕ) (prim : PrimOp) (vars : List Identifier) : Except Yul.Exception (State × List Literal) → Except Yul.Exception State
+  def execPrimCall (fuel : Nat) (prim : PrimOp) (vars : List Identifier) : Except Yul.Exception (State × List Literal) → Except Yul.Exception State
     | .ok (s, args) => multifill' vars (primCall fuel s prim args)
     | .error e => .error e
 
@@ -508,13 +506,13 @@ notation "🌸" => eval
 -- ============================================================================
 
 /-- Total dynamic + memory-expansion gas cost of a Yul primitive operation under `fork`. -/
-def yulOpTotalGas (fork : EVM.Fork) (s : State) (prim : Operation .Yul) (args : List Literal) : ℕ :=
+def yulOpTotalGas (fork : EVM.Fork) (s : State) (prim : Operation .Yul) (args : List Literal) : Nat :=
   yulPrimOpDynamicGas fork s prim args + yulMemoryExpansionGas s prim args
 
 /-- Gas-accounting wrapper around `primCall`: short-circuits `.OutOfFuel` and `.Checkpoint` states
     like `primCall`, and otherwise deducts `yulOpTotalGas fork s₀ prim args` via `consumeYulGas`
     before executing `primCall fuel s₁ prim args`. -/
-def primCallWithGas (fork : EVM.Fork) (fuel : ℕ) (s₀ : State)
+def primCallWithGas (fork : EVM.Fork) (fuel : Nat) (s₀ : State)
     (prim : Operation .Yul) (args : List Literal) :
     Except Yul.Exception (State × List Literal) :=
   match fuel, s₀ with
@@ -526,13 +524,13 @@ def primCallWithGas (fork : EVM.Fork) (fuel : ℕ) (s₀ : State)
     primCall fuel s₁ prim args
 
 /-- A `.Checkpoint` state short-circuits `primCallWithGas` without charging gas. -/
-theorem primCallWithGas_checkpoint (fork : EVM.Fork) (fuel : ℕ) (j : Jump)
+theorem primCallWithGas_checkpoint (fork : EVM.Fork) (fuel : Nat) (j : Jump)
     (prim : Operation .Yul) (args : List Literal) :
     primCallWithGas fork (fuel + 1) (.Checkpoint j) prim args = .ok (.Checkpoint j, [⟨0⟩]) := rfl
 
 /-- When an active `.Ok` state has `gasAvailable.toNat < yulOpTotalGas fork s₀ prim args`,
     `primCallWithGas` fails with `.error .OutOfFuel`. -/
-theorem primCallWithGas_outOfFuel_of_lt (fork : EVM.Fork) (fuel : ℕ)
+theorem primCallWithGas_outOfFuel_of_lt (fork : EVM.Fork) (fuel : Nat)
     (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (prim : Operation .Yul) (args : List Literal)
     (hLt : shared.toMachineState.gasAvailable.toNat < yulOpTotalGas fork (.Ok shared store) prim args) :
@@ -548,7 +546,7 @@ theorem primCallWithGas_outOfFuel_of_lt (fork : EVM.Fork) (fuel : ℕ)
 
 /-- When an active `.Ok` state has sufficient gas (`yulOpTotalGas ≤ gasAvailable`),
     `primCallWithGas` deducts the exact operation gas and delegates to `primCall`. -/
-theorem primCallWithGas_eq_primCall_of_le (fork : EVM.Fork) (fuel : ℕ)
+theorem primCallWithGas_eq_primCall_of_le (fork : EVM.Fork) (fuel : Nat)
     (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (prim : Operation .Yul) (args : List Literal)
     (hLe : yulOpTotalGas fork (.Ok shared store) prim args ≤ shared.toMachineState.gasAvailable.toNat) :
@@ -563,7 +561,7 @@ theorem primCallWithGas_eq_primCall_of_le (fork : EVM.Fork) (fuel : ℕ)
   unfold primCallWithGas consumeYulGas
   simp [State.toMachineState, hLe, Bind.bind, Except.bind]
 
-private theorem callDispatcher_ok (fuel : ℕ) (codeOverride : Option YulContract)
+private theorem callDispatcher_ok (fuel : Nat) (codeOverride : Option YulContract)
     (shared : EvmYul.SharedState .Yul) (store : VarStore) :
     callDispatcher (fuel + 1) codeOverride (.Ok shared store) =
       match exec fuel (.Block [shared.executionEnv.code.dispatcher]) codeOverride (.Ok shared default) with
@@ -572,7 +570,7 @@ private theorem callDispatcher_ok (fuel : ℕ) (codeOverride : Option YulContrac
   rw [callDispatcher.eq_def]
   rfl
 
-private theorem exec_block_cons (fuel : ℕ) (st : Stmt) (sts : List Stmt)
+private theorem exec_block_cons (fuel : Nat) (st : Stmt) (sts : List Stmt)
     (codeOverride : Option YulContract) (shared : EvmYul.SharedState .Yul) (store : VarStore) :
     exec (fuel + 1) (.Block (st :: sts)) codeOverride (.Ok shared store) =
       match exec fuel st codeOverride (.Ok shared store) with
@@ -581,11 +579,11 @@ private theorem exec_block_cons (fuel : ℕ) (st : Stmt) (sts : List Stmt)
       | .ok s₁ => .ok s₁ := by
   rw [exec.eq_def]
 
-private theorem evalArgs_nil (fuel : ℕ) (codeOverride : Option YulContract) (s : State) :
+private theorem evalArgs_nil (fuel : Nat) (codeOverride : Option YulContract) (s : State) :
     evalArgs (fuel + 1) [] codeOverride s = .ok (s, []) := by
   rw [evalArgs.eq_def]
 
-private theorem evalArgs_lit_cons (fuel : ℕ) (v : Literal) (rest : List Expr)
+private theorem evalArgs_lit_cons (fuel : Nat) (v : Literal) (rest : List Expr)
     (codeOverride : Option YulContract) (s : State) :
     evalArgs (fuel + 2) (.Lit v :: rest) codeOverride s =
       cons' v (evalArgs fuel rest codeOverride s) := by
@@ -593,7 +591,7 @@ private theorem evalArgs_lit_cons (fuel : ℕ) (v : Literal) (rest : List Expr)
   dsimp only
   rw [eval.eq_def, evalTail.eq_def]
 
-private theorem exec_sstore_ok (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (store : VarStore)
+private theorem exec_sstore_ok (fuel : Nat) (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (codeOverride : Option YulContract) (slot val : UInt256)
     (hPerm : shared.executionEnv.perm = true) :
     exec (fuel + 6) (.ExprStmtCall (.Call (.inl .SSTORE) [.Lit slot, .Lit val]))
@@ -608,7 +606,7 @@ private theorem exec_sstore_ok (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (
   simp only [State.executionEnv, hPerm, not_true_eq_false, false_and, ↓reduceIte]
   rfl
 
-private theorem exec_sstore_staticViolation (fuel : ℕ) (shared : EvmYul.SharedState .Yul)
+private theorem exec_sstore_staticViolation (fuel : Nat) (shared : EvmYul.SharedState .Yul)
     (store : VarStore) (codeOverride : Option YulContract) (slot val : UInt256)
     (hPerm : shared.executionEnv.perm = false) :
     exec (fuel + 6) (.ExprStmtCall (.Call (.inl .SSTORE) [.Lit slot, .Lit val]))
@@ -624,7 +622,7 @@ private theorem exec_sstore_staticViolation (fuel : ℕ) (shared : EvmYul.Shared
     List.mem_cons, true_or, or_true, and_self, ↓reduceIte]
   rfl
 
-private theorem exec_mstore8_ok (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (store : VarStore)
+private theorem exec_mstore8_ok (fuel : Nat) (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (codeOverride : Option YulContract) (pos val : UInt256) :
     exec (fuel + 6) (.ExprStmtCall (.Call (.inl .MSTORE8) [.Lit pos, .Lit val]))
       codeOverride (.Ok shared store) =
@@ -639,7 +637,7 @@ private theorem exec_mstore8_ok (fuel : ℕ) (shared : EvmYul.SharedState .Yul) 
     or_self, and_false, ↓reduceIte]
   rfl
 
-private theorem exec_revert (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (store : VarStore)
+private theorem exec_revert (fuel : Nat) (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (codeOverride : Option YulContract) (off len : UInt256) :
     exec (fuel + 6) (.ExprStmtCall (.Call (.inl .REVERT) [.Lit off, .Lit len]))
       codeOverride (.Ok shared store) =
@@ -654,7 +652,7 @@ private theorem exec_revert (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (sto
     or_self, and_false, ↓reduceIte]
   rfl
 
-private theorem exec_invalid (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (store : VarStore)
+private theorem exec_invalid (fuel : Nat) (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (codeOverride : Option YulContract) :
     exec (fuel + 2) (.ExprStmtCall (.Call (.inl .INVALID) []))
       codeOverride (.Ok shared store) =
@@ -669,7 +667,7 @@ private theorem exec_invalid (fuel : ℕ) (shared : EvmYul.SharedState .Yul) (st
     or_self, and_false, ↓reduceIte]
   rfl
 
-private theorem exec_returndatacopy_oob (fuel : ℕ) (shared : EvmYul.SharedState .Yul)
+private theorem exec_returndatacopy_oob (fuel : Nat) (shared : EvmYul.SharedState .Yul)
     (store : VarStore) (codeOverride : Option YulContract) (mstart rstart len : UInt256)
     (hOob : rstart.toNat + len.toNat > shared.toMachineState.returnData.size) :
     exec (fuel + 8) (.ExprStmtCall (.Call (.inl .RETURNDATACOPY) [.Lit mstart, .Lit rstart, .Lit len]))
@@ -698,7 +696,7 @@ writes one byte (`mstore8(0, 7)`), and executes `revert(0, 1)` rolls back `accou
 `activeWords`, copies `min outSize.toNat 1` bytes of `#[7]` at `outOffset`, sets
 `returnData := ⟨#[7]⟩` and `H_return := .empty`, and returns `[⟨0⟩]`. -/
 theorem primCall_call_child_revert_rolls_back
-    (fuel : ℕ) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
+    (fuel : Nat) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hPerm : shared₀.executionEnv.perm = true)
@@ -746,7 +744,7 @@ theorem primCall_call_child_revert_rolls_back
 caller's state with expanded `activeWords`, warmed `accessedAccounts`, empty `returnData` and
 `H_return`, and returns `[⟨0⟩]`. -/
 theorem primCall_staticCall_child_staticViolation_rolls_back
-    (fuel : ℕ) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
+    (fuel : Nat) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hDepth : shared₀.executionEnv.depth < 1024)
@@ -776,7 +774,7 @@ theorem primCall_staticCall_child_staticViolation_rolls_back
 `invalid()` rolls back to the caller's state with expanded `activeWords`, warmed
 `accessedAccounts`, empty `returnData` and `H_return`, and returns `[⟨0⟩]`. -/
 theorem primCall_call_child_invalidInstruction_rolls_back
-    (fuel : ℕ) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
+    (fuel : Nat) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hDepth : shared₀.executionEnv.depth < 1024)
@@ -815,7 +813,7 @@ theorem primCall_call_child_invalidInstruction_rolls_back
 caller's state with expanded `activeWords`, warmed `accessedAccounts`, empty `returnData` and
 `H_return`, and returns `[⟨0⟩]`. -/
 theorem primCall_call_child_invalidMemoryAccess_rolls_back
-    (fuel : ℕ) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
+    (fuel : Nat) (shared₀ : EvmYul.SharedState .Yul) (varstore : VarStore)
     (gasArg addrArg inOffset inSize outOffset outSize : UInt256)
     (yulContract : Account .Yul)
     (hDepth : shared₀.executionEnv.depth < 1024)
@@ -856,19 +854,19 @@ theorem primCall_call_child_invalidMemoryAccess_rolls_back
 -- ============================================================================
 
 /-- Any statement executed from a `.Checkpoint` state short-circuits immediately. -/
-theorem exec_checkpoint (fuel : ℕ) (stmt : Stmt) (codeOverride : Option YulContract) (j : Jump) :
+theorem exec_checkpoint (fuel : Nat) (stmt : Stmt) (codeOverride : Option YulContract) (j : Jump) :
     exec (fuel + 1) stmt codeOverride (.Checkpoint j) = .ok (.Checkpoint j) := by
   rw [exec.eq_def]
 
 /-- A block whose leading statement produces a `.Checkpoint` skips all remaining statements. -/
-theorem exec_block_short_circuit_checkpoint (fuel : ℕ) (st : Stmt) (sts : List Stmt)
+theorem exec_block_short_circuit_checkpoint (fuel : Nat) (st : Stmt) (sts : List Stmt)
     (codeOverride : Option YulContract) (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (j : Jump) (h : exec fuel st codeOverride (.Ok shared store) = .ok (.Checkpoint j)) :
     exec (fuel + 1) (.Block (st :: sts)) codeOverride (.Ok shared store) = .ok (.Checkpoint j) := by
   rw [exec_block_cons, h]
 
 /-- A `switch` whose condition matches a case branch runs that branch as a block. -/
-theorem switch_selected (fuel : ℕ) (cond : Expr) (cases' : List (Literal × List Stmt))
+theorem switch_selected (fuel : Nat) (cond : Expr) (cases' : List (Literal × List Stmt))
     (default' : List Stmt) (codeOverride : Option YulContract)
     (shared : EvmYul.SharedState .Yul) (store : VarStore)
     (s₁ : State) (v : Literal) (branch : List Stmt)
@@ -883,7 +881,7 @@ theorem switch_selected (fuel : ℕ) (cond : Expr) (cases' : List (Literal × Li
   rw [hSelect]
 
 /-- A `leave` inside a `for`-loop body exits the loop while preserving the `.Leave` checkpoint. -/
-theorem loop_leave (fuel : ℕ) (cond : Expr) (post body : List Stmt)
+theorem loop_leave (fuel : Nat) (cond : Expr) (post body : List Stmt)
     (codeOverride : Option YulContract)
     (shared shared₂ : EvmYul.SharedState .Yul) (store store₂ : VarStore)
     (s₁ : State) (x : Literal)
@@ -901,12 +899,12 @@ theorem loop_leave (fuel : ℕ) (cond : Expr) (post body : List Stmt)
 
 /-- A function body ending in a `.Leave` checkpoint restores the caller's varstore and returns
 the callee's return-variable values from the checkpoint store. -/
-theorem call_leave (fuel : ℕ) (args : List Literal) (fn : YulFunctionName)
+theorem call_leave (fuel : Nat) (args : List Literal) (fn : YulFunctionName)
     (codeOverride : Option YulContract)
     (shared shared₂ : EvmYul.SharedState .Yul) (store store₂ : VarStore)
     (yulContract : Account .Yul) (f : FunctionDefinition)
     (hOwner : shared.accountMap.get? shared.executionEnv.codeOwner = .some yulContract)
-    (hFn : (codeOverride.getD yulContract.code).functions.lookup fn = .some f)
+    (hFn : (codeOverride.getD yulContract.code).functions.get? fn = .some f)
     (hArity : f.params.length = args.length)
     (hBody : exec fuel (.Block f.body) codeOverride
       (👌 ((State.Ok shared store).initcall f.params f.rets args)) =

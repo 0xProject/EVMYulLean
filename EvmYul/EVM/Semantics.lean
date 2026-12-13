@@ -1,6 +1,3 @@
-import Mathlib.Data.BitVec
-import Mathlib.Data.Finmap
-import Mathlib.Data.List.Defs
 import EvmYul.Data.Stack
 
 import EvmYul.Maps.AccountMap
@@ -33,7 +30,7 @@ namespace EvmYul
 
 namespace EVM
 
-def argOnNBytesOfInstr : Operation .EVM → ℕ
+def argOnNBytesOfInstr : Operation .EVM → Nat
   -- | .Push .PUSH0 => 0 is handled as default.
   | .Push .PUSH1 => 1
   | .Push .PUSH2 => 2
@@ -145,7 +142,7 @@ def X_notIn (o : Option UInt256) (arr : Array UInt256) : Bool :=
 the dynamic gas cost `C'`. Instruction validity and stack depth are checked before reading operands
 for gas computation. -/
 def X_Z (validJumps : Array UInt256) (w : Operation .EVM) (evmState : State)
-    (fork : Fork := .Cancun) : Except EVM.ExecutionException (State × ℕ) :=
+    (fork : Fork := .Cancun) : Except EVM.ExecutionException (State × Nat) :=
   if δ w = none then
     .error .InvalidInstruction
   else if evmState.stack.length < (δ w).getD 0 then
@@ -292,7 +289,7 @@ def call (fuel : Nat)
             returnData   := μ'ₒ
             gasAvailable := μ'_g
             activeWords :=
-              let m : ℕ := MachineState.M evmState.toMachineState.activeWords.toNat inOffset.toNat inSize.toNat
+              let m : Nat := MachineState.M evmState.toMachineState.activeWords.toNat inOffset.toNat inSize.toNat
               .ofNat <| MachineState.M m outOffset.toNat outSize.toNat
         }
 
@@ -300,7 +297,7 @@ def call (fuel : Nat)
       let result := { result with toMachineState := μ'incomplete }
       .ok (x, result)
 
-def step (fuel : ℕ) (gasCost : ℕ)
+def step (fuel : Nat) (gasCost : Nat)
   (instr : Option (Operation .EVM × Option (UInt256 × Nat)) := .none)
   (evmState : EVM.State)
   (fork : Fork := .Cancun)
@@ -503,7 +500,7 @@ def step (fuel : ℕ) (gasCost : ℕ)
 /--
   Iterative progression of `step`.
 -/
-def X (fuel : ℕ) (validJumps : Array UInt256) (evmState : State) (fork : Fork := .Cancun)
+def X (fuel : Nat) (validJumps : Array UInt256) (evmState : State) (fork : Fork := .Cancun)
   : Except EVM.ExecutionException (ExecutionResult State)
 :=
   match fuel with
@@ -531,7 +528,7 @@ def X (fuel : ℕ) (validJumps : Array UInt256) (evmState : State) (fork : Fork 
   The code execution function `Ξ`.
 -/
 def Ξ
-  (fuel : ℕ)
+  (fuel : Nat)
   (createdAccounts : Std.TreeSet AccountAddress compare)
   (genesisBlockHeader : BlockHeader)
   (blocks : ProcessedBlocks)
@@ -569,7 +566,7 @@ def Ξ
         | .revert g' o => .ok (ExecutionResult.revert g' o)
 
 def Lambda
-  (fuel : ℕ)
+  (fuel : Nat)
   (blobVersionedHashes : List ByteArray)
   (createdAccounts : Std.TreeSet AccountAddress compare)
   (genesisBlockHeader : BlockHeader)
@@ -794,7 +791,7 @@ def Θ (fuel : Nat)
 end
 
 /-- Single iteration of `X` at inner fuel `f`. -/
-def Xstep (f : ℕ) (validJumps : Array UInt256) (evmState : State) (fork : Fork := .Cancun)
+def Xstep (f : Nat) (validJumps : Array UInt256) (evmState : State) (fork : Fork := .Cancun)
     : Except EVM.ExecutionException StepOutcome :=
   let instr := (decode evmState.toState.executionEnv.code evmState.pc).getD (.STOP, .none)
   let w := instr.1
@@ -812,7 +809,7 @@ def Xstep (f : ℕ) (validJumps : Array UInt256) (evmState : State) (fork : Fork
         else
           .ok (.success evmState' o)
 
-theorem X_succ_eq_Xstep (f : ℕ) (validJumps : Array UInt256) (evmState : State)
+theorem X_succ_eq_Xstep (f : Nat) (validJumps : Array UInt256) (evmState : State)
     (fork : Fork := .Cancun) :
     X (f + 1) validJumps evmState fork =
       match Xstep f validJumps evmState fork with
@@ -923,9 +920,9 @@ def process_authorizations
           (σ.insert authority newAcc, A.addTouchedAccount authority)
 
 /-- Transaction execution function `Υ` (Yellow Paper Section 6). -/
-def Υ (fuel : ℕ)
+def Υ (fuel : Nat)
   (σ : AccountMap .EVM)
-  (H_f : ℕ)
+  (H_f : Nat)
   (H : BlockHeader)
   (genesisBlockHeader : BlockHeader)
   (blocks : ProcessedBlocks)
@@ -935,7 +932,7 @@ def Υ (fuel : ℕ)
   (fork : Fork := .Cancun)
   : Except EVM.Exception (AccountMap .EVM × Substate × Bool × UInt256)
 :=
-  let g₀ : ℕ := EVM.intrinsicGas T fork
+  let g₀ : Nat := EVM.intrinsicGas T fork
   let senderAccount := σ.getD S_T default
   let f :=
     match T with
@@ -955,10 +952,8 @@ def Υ (fuel : ℕ)
     }
   let σ₀ := σ.insert S_T senderAccount
   let accessList := T.getAccessList
-  let AStar_K : List (AccountAddress × UInt256) := do
-    let ⟨Eₐ, Eₛ⟩ ← accessList
-    let eₛ ← Eₛ.toList
-    pure (Eₐ, eₛ)
+  let AStar_K : List (AccountAddress × UInt256) :=
+    accessList.flatMap fun (Eₐ, Eₛ) => Eₛ.toList.map fun eₛ => (Eₐ, eₛ)
   let a :=
     A0.accessedAccounts.insert S_T
       |>.insert H.beneficiary

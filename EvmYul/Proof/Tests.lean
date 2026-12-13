@@ -267,7 +267,7 @@ example (fuel : Nat) (shared : SharedState .Yul) (store : VarStore) (a b : UInt2
 
 -- `Rules`: blocks, `let` / `assign`, `if`, `switch`, `for`, `PrimCall`, `Call.of_exec_body_*`
 example {code : Option YulContract} {shared : SharedState .Yul} {store : VarStore}
-    {x y : Identifier} {v : UInt256} (hy : store.lookup y = some v) :
+    {x y : Identifier} {v : UInt256} (hy : store.get? y = some v) :
     Exec (.Block [.Let [x] (.some (.Var y)), .Assign [x] (.Lit v), .Leave])
       code (.Ok shared store)
       (.ok (.Checkpoint (.Leave shared ((store.insert x v).insert x v)))) :=
@@ -276,7 +276,7 @@ example {code : Option YulContract} {shared : SharedState .Yul} {store : VarStor
 
 example {code : Option YulContract} {shared : SharedState .Yul} {store : VarStore}
     {c : Identifier} {v k₁ k₂ : UInt256} {s₁ s₂ sdef : List Stmt} {r : Except Yul.Exception Yul.State}
-    (hc : store.lookup c = some v) (h₁ : v ≠ k₁) (h₂ : v = k₂)
+    (hc : store.get? c = some v) (h₁ : v ≠ k₁) (h₂ : v = k₂)
     (hbody : Exec (.Block s₂) code (.Ok shared store) r) :
     Exec (.Switch (.Var c) [(k₁, s₁), (k₂, s₂)] sdef) code (.Ok shared store) r :=
   Exec.switch_case (Eval.var_of_lookup hc)
@@ -284,8 +284,8 @@ example {code : Option YulContract} {shared : SharedState .Yul} {store : VarStor
 
 example {code : Option YulContract} {shared : SharedState .Yul} {store store₁ : VarStore}
     {flag : Identifier}
-    (hflag0 : store.lookup flag = some (UInt256.ofNat 0))
-    (hflag1 : store₁.lookup flag = some (⟨1⟩ : UInt256))
+    (hflag0 : store.get? flag = some (UInt256.ofNat 0))
+    (hflag1 : store₁.get? flag = some (⟨1⟩ : UInt256))
     (hpost : Exec (.Block [.Let [flag] (.some (.Lit (⟨1⟩ : UInt256)))]) code
       (.Ok shared store) (.ok (.Ok shared store₁))) :
     Exec (.For (.Lit (⟨1⟩ : UInt256)) [.Let [flag] (.some (.Lit (⟨1⟩ : UInt256)))]
@@ -337,7 +337,8 @@ example {code : Option YulContract} {shared : SharedState .Yul} {store : VarStor
       (Exec.let_prim (EvalArgs.cons Eval.lit (EvalArgs.cons Eval.lit EvalArgs.nil)) PrimCall.add))
     (Exec.block_singleton
       (Exec.exprstmt_prim
-        (EvalArgs.cons (Eval.var_of_lookup (Finmap.lookup_insert store))
+        (EvalArgs.cons (Eval.var_of_lookup
+          (Std.TreeMap.get?_eq_getElem?.trans Std.TreeMap.getElem?_insert_self))
           (EvalArgs.cons Eval.lit EvalArgs.nil))
         PrimCall.mstore))
 
@@ -352,7 +353,7 @@ example {code : Option YulContract} {shared shared' : SharedState .Yul} {store s
 example {contract : YulContract} {fnName : YulFunctionName} {f : FunctionDefinition}
     {args : List UInt256} {shared : SharedState .Yul} {store initStore : VarStore}
     {s₂ sOut : Yul.State} {rets : List UInt256}
-    (hacct : Found shared) (hfn : contract.functions.lookup fnName = some f)
+    (hacct : Found shared) (hfn : contract.functions.get? fnName = some f)
     (hinit : (List.zip f.params args).foldr (fun p m => m.insert p.1 p.2)
       (f.rets.foldr (fun r m => m.insert r (UInt256.ofNat 0)) ∅) = initStore)
     (hbody : Exec (.Block f.body) (.some contract) (.Ok shared initStore) (.ok s₂))
@@ -365,13 +366,26 @@ example {contract : YulContract} {fnName : YulFunctionName} {f : FunctionDefinit
 example {contract : YulContract} {fnName : YulFunctionName} {f : FunctionDefinition}
     {args : List UInt256} {shared : SharedState .Yul} {store initStore : VarStore}
     {e : Yul.Exception}
-    (hacct : Found shared) (hfn : contract.functions.lookup fnName = some f)
+    (hacct : Found shared) (hfn : contract.functions.get? fnName = some f)
     (hinit : (List.zip f.params args).foldr (fun p m => m.insert p.1 p.2)
       (f.rets.foldr (fun r m => m.insert r (UInt256.ofNat 0)) ∅) = initStore)
     (hbody : Exec (.Block f.body) (.some contract) (.Ok shared initStore) (.error e))
     (harity : f.params.length = args.length) :
     Call args (.some fnName) (.some contract) (.Ok shared store) (.error e) :=
   Call.of_exec_body_error hacct hfn hinit hbody harity
+
+-- `CexpPure` byte-length boundaries (`Nat.log2 n / 8` equals `⌊log_256 n⌋` for all `n ≥ 1`)
+example :
+    EvmYul.EVM.CexpPure (UInt256.ofNat 0) = 10 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat 1) = 60 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat 255) = 60 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat 256) = 110 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat 65535) = 110 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat 65536) = 160 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat (2 ^ 248 - 1)) = 10 + 50 * 31 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat (2 ^ 248)) = 10 + 50 * 32 ∧
+    EvmYul.EVM.CexpPure (UInt256.ofNat (2 ^ 256 - 1)) = 10 + 50 * 32 := by
+  decide
 
 end YulProofTests
 

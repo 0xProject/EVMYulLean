@@ -24,7 +24,7 @@ The `State`. Section 9.3.
 structure State (τ : OperationType) where
   accountMap          : AccountMap τ
   σ₀                  : AccountMap .EVM
-  totalGasUsedInBlock : ℕ
+  totalGasUsedInBlock : Nat
   transactionReceipts  : Array TransactionReceipt
   substate            : Substate
   executionEnv        : ExecutionEnv τ

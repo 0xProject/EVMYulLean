@@ -20,7 +20,7 @@ def isSupportedConformNetwork (net : String) : Bool :=
 
 /-- Resolve timestamp-based transition schedules (`ShanghaiToCancunAtTime15k`,
     `CancunToPragueAtTime15k`, `PragueToOsakaAtTime15k`). Returns `none` for static schedules. -/
-def transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork :=
+def transitionFork? (net : String) (timestamp : Nat) : Option EVM.Fork :=
   if net == "ShanghaiToCancunAtTime15k" then
     some (if timestamp ≥ 15000 then .Cancun else .Shanghai)
   else if net == "CancunToPragueAtTime15k" then
@@ -31,7 +31,7 @@ def transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork :=
     none
 
 /-- Resolve the active fork for a block at `timestamp` under EEST network schedule `net`. -/
-def forkForBlock (net : String) (timestamp : ℕ) : Option EVM.Fork :=
+def forkForBlock (net : String) (timestamp : Nat) : Option EVM.Fork :=
   match transitionFork? net timestamp with
   | some fork => some fork
   | none => ofNetworkString net

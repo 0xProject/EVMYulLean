@@ -25,7 +25,7 @@ structure MachineState where
 
 -- inductive WordSize := | Standard | Single
 
--- def WordSize.toNat (this : WordSize) : ℕ :=
+-- def WordSize.toNat (this : WordSize) : Nat :=
 --   match this with
 --     | WordSize.Standard => 32
 --     | WordSize.Single   => 1

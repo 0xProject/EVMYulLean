@@ -103,7 +103,7 @@ theorem eq0_zero : UInt256.eq0 ⟨0⟩ = true := by
 theorem eq0_one : UInt256.eq0 ⟨1⟩ = false := by
   rfl
 
-theorem xor_two_pow_sub_one {n u : ℕ} (h : u < 2 ^ n) :
+theorem xor_two_pow_sub_one {n u : Nat} (h : u < 2 ^ n) :
     Nat.xor (2 ^ n - 1) u = 2 ^ n - 1 - u := by
   apply Nat.eq_of_testBit_eq
   intro i
@@ -119,10 +119,10 @@ theorem xor_two_pow_sub_one {n u : ℕ} (h : u < 2 ^ n) :
 theorem fromSigned_eq_toInt (a : UInt256) : a.fromSigned = a.toBitVec.toInt := by
   unfold UInt256.fromSigned BitVec.toInt
   have hcond : a.toNat < 2 ^ 255 ↔ 2 * a.toBitVec.toNat < 2 ^ 256 := by
-    have h256 : (2 : ℕ) ^ 256 = 2 * 2 ^ 255 := Nat.pow_succ'
+    have h256 : (2 : Nat) ^ 256 = 2 * 2 ^ 255 := Nat.pow_succ'
     change a.toNat < 2 ^ 255 ↔ 2 * a.toNat < 2 ^ 256
     rw [h256]
-    generalize (2 : ℕ) ^ 255 = H
+    generalize (2 : Nat) ^ 255 = H
     omega
   by_cases h : a.toNat < 2 ^ 255
   · have h' : 2 * a.toBitVec.toNat < 2 ^ 256 := hcond.mp h
@@ -133,13 +133,13 @@ theorem fromSigned_eq_toInt (a : UInt256) : a.fromSigned = a.toBitVec.toInt := b
     have hlt : a.toNat < 2 ^ 256 := a.toBitVec.isLt
     have hxor : Nat.xor (UInt256.size - 1) a.val.val = 2 ^ 256 - 1 - a.toNat :=
       xor_two_pow_sub_one hlt
-    change - ((Nat.xor (UInt256.size - 1) a.val.val : ℕ) : ℤ) - 1 =
-      (a.toNat : ℤ) - ((2 ^ 256 : ℕ) : ℤ)
+    change - ((Nat.xor (UInt256.size - 1) a.val.val : Nat) : Int) - 1 =
+      (a.toNat : Int) - ((2 ^ 256 : Nat) : Int)
     rw [hxor]
-    generalize (2 : ℕ) ^ 256 = S at hlt ⊢
+    generalize (2 : Nat) ^ 256 = S at hlt ⊢
     omega
 
-theorem toSigned_eq_ofInt {i : ℤ} (hlo : -(UInt256.size : ℤ) ≤ i) :
+theorem toSigned_eq_ofInt {i : Int} (hlo : -(UInt256.size : Int) ≤ i) :
     UInt256.toSigned i = ⟨BitVec.ofInt 256 i⟩ := by
   cases i with
   | ofNat n => rfl
@@ -148,29 +148,29 @@ theorem toSigned_eq_ofInt {i : ℤ} (hlo : -(UInt256.size : ℤ) ≤ i) :
     apply BitVec.eq_of_toNat_eq
     have hn : n < 2 ^ 256 := by
       rw [UInt256.size, Int.negSucc_eq] at hlo
-      generalize (2 : ℕ) ^ 256 = S at hlo ⊢
+      generalize (2 : Nat) ^ 256 = S at hlo ⊢
       omega
     have hsub : 2 ^ 256 - 1 - n < 2 ^ 256 := by
-      generalize (2 : ℕ) ^ 256 = S at hn ⊢
+      generalize (2 : Nat) ^ 256 = S at hn ⊢
       omega
     change (BitVec.ofNat 256 (2 ^ 256 - 1 - n)).toNat = (BitVec.ofInt 256 (.negSucc n)).toNat
     rw [BitVec.ofInt_negSucc_eq_not_ofNat, BitVec.toNat_not, BitVec.toNat_ofNat,
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsub, Nat.mod_eq_of_lt hn]
 
-theorem toSigned_eq_ofNat_add (i : ℤ) :
+theorem toSigned_eq_ofNat_add (i : Int) :
     UInt256.toSigned i =
-      if 0 ≤ i then UInt256.ofNat i.toNat else UInt256.ofNat (((UInt256.size : ℤ) + i).toNat) := by
+      if 0 ≤ i then UInt256.ofNat i.toNat else UInt256.ofNat (((UInt256.size : Int) + i).toNat) := by
   cases i with
   | ofNat n =>
-    have h0 : (0 : ℤ) ≤ Int.ofNat n := Int.natCast_nonneg n
+    have h0 : (0 : Int) ≤ Int.ofNat n := Int.natCast_nonneg n
     rw [ite_eq_left h0]
     rfl
   | negSucc n =>
-    have h0 : ¬ ((0 : ℤ) ≤ Int.negSucc n) := by
+    have h0 : ¬ ((0 : Int) ≤ Int.negSucc n) := by
       rw [Int.negSucc_eq]; omega
     rw [ite_eq_right h0]
     change UInt256.ofNat (UInt256.size - 1 - n) =
-      UInt256.ofNat (((UInt256.size : ℤ) + Int.negSucc n).toNat)
+      UInt256.ofNat (((UInt256.size : Int) + Int.negSucc n).toNat)
     apply congrArg UInt256.ofNat
     rw [Int.negSucc_eq]
     generalize UInt256.size = S
@@ -207,10 +207,10 @@ theorem fromSigned_eq_int256 (a : UInt256) : UInt256.fromSigned a = int256 a.toN
   rw [fromSigned_eq_toInt]
   unfold BitVec.toInt int256
   have hcond : a.toNat < 2 ^ 255 ↔ 2 * a.toBitVec.toNat < 2 ^ 256 := by
-    have h256 : (2 : ℕ) ^ 256 = 2 * 2 ^ 255 := Nat.pow_succ'
+    have h256 : (2 : Nat) ^ 256 = 2 * 2 ^ 255 := Nat.pow_succ'
     change a.toNat < 2 ^ 255 ↔ 2 * a.toNat < 2 ^ 256
     rw [h256]
-    generalize (2 : ℕ) ^ 255 = H
+    generalize (2 : Nat) ^ 255 = H
     omega
   by_cases h : a.toNat < 2 ^ 255
   · rw [ite_eq_left (hcond.mp h), ite_eq_left h]
@@ -218,7 +218,7 @@ theorem fromSigned_eq_int256 (a : UInt256) : UInt256.fromSigned a = int256 a.toN
   · rw [ite_eq_right (fun h' => h (hcond.mpr h')), ite_eq_right h]
     rfl
 
-theorem toSigned_eq_ofNat_uint256OfInt {x : Int} (hlo : -(UInt256.size : ℤ) ≤ x) :
+theorem toSigned_eq_ofNat_uint256OfInt {x : Int} (hlo : -(UInt256.size : Int) ≤ x) :
     UInt256.toSigned x = UInt256.ofNat (uint256OfInt x) := by
   rw [toSigned_eq_ofInt hlo]
   apply UInt256.ext

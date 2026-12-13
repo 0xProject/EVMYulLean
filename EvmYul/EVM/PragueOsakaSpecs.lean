@@ -90,42 +90,42 @@ theorem isDelegationDesignator_eq_isDelegationDesignationCode (code : ByteArray)
           Option.some_beq_some, Bool.and_true, Bool.and_assoc]
 
 /-- EIP-2537 `BLS12_G1ADD` precompile gas cost. -/
-def bls12G1AddGas : ℕ := 375
+def bls12G1AddGas : Nat := 375
 
 /-- EIP-2537 `BLS12_G2ADD` precompile gas cost. -/
-def bls12G2AddGas : ℕ := 600
+def bls12G2AddGas : Nat := 600
 
 /-- EIP-2537 `BLS12_MAP_FP_TO_G1` precompile gas cost. -/
-def bls12MapFpToG1Gas : ℕ := 5500
+def bls12MapFpToG1Gas : Nat := 5500
 
 /-- EIP-2537 `BLS12_MAP_FP2_TO_G2` precompile gas cost. -/
-def bls12MapFp2ToG2Gas : ℕ := 23800
+def bls12MapFp2ToG2Gas : Nat := 23800
 
 /-- EIP-2537 `BLS12_PAIRING_CHECK` gas cost for `k` pairs. -/
-def bls12PairingGas (k : ℕ) : ℕ := 37700 + 32600 * k
+def bls12PairingGas (k : Nat) : Nat := 37700 + 32600 * k
 
 /-- EIP-7951 `P256VERIFY` precompile gas cost. -/
-def p256VerifyGas : ℕ := 6900
+def p256VerifyGas : Nat := 6900
 
 /-- `bls12PairingGas` is monotone in the number of pairing pairs `k`. -/
-theorem bls12PairingGas_monotone {k₁ k₂ : ℕ} (h : k₁ ≤ k₂) :
+theorem bls12PairingGas_monotone {k₁ k₂ : Nat} (h : k₁ ≤ k₂) :
     bls12PairingGas k₁ ≤ bls12PairingGas k₂ := by
   unfold bls12PairingGas
   omega
 
 /-- `bls12PairingGas` is strictly positive for any number of pairs `k`. -/
-theorem bls12PairingGas_pos (k : ℕ) : 0 < bls12PairingGas k := by
+theorem bls12PairingGas_pos (k : Nat) : 0 < bls12PairingGas k := by
   unfold bls12PairingGas
   omega
 
 /-- EIP-2935 historical block hashes ring buffer window (`HISTORY_SERVE_WINDOW = 8191`). -/
-def historyServeWindow : ℕ := 8191
+def historyServeWindow : Nat := 8191
 
 /-- EIP-2935 ring buffer storage slot for `blockNumber`. -/
-def eip2935RingSlot (blockNumber : ℕ) : ℕ := blockNumber % historyServeWindow
+def eip2935RingSlot (blockNumber : Nat) : Nat := blockNumber % historyServeWindow
 
 /-- Every EIP-2935 ring buffer slot is strictly bounded by `historyServeWindow`. -/
-theorem eip2935RingSlot_lt_window (n : ℕ) : eip2935RingSlot n < historyServeWindow := by
+theorem eip2935RingSlot_lt_window (n : Nat) : eip2935RingSlot n < historyServeWindow := by
   unfold eip2935RingSlot historyServeWindow
   exact Nat.mod_lt n (by decide)
 

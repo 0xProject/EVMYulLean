@@ -1,12 +1,8 @@
-import Mathlib.Data.Nat.Notation
-import Mathlib.Data.Int.Notation
-import Mathlib.Order.Defs.PartialOrder
-
 namespace EvmYul
 
 /-- The size of type `UInt256`, that is, `2^256`. -/
 @[reducible]
-def UInt256.size : ℕ := 2 ^ 256
+def UInt256.size : Nat := 2 ^ 256
 
 instance : NeZero UInt256.size where
   out := by decide
@@ -50,10 +46,10 @@ theorem ofBitVec_toBitVec (a : UInt256) : ofBitVec a.toBitVec = a := rfl
 instance : ToString UInt256 where
   toString a := toString a.val
 
-def ofNat (n : ℕ) : UInt256 :=
+def ofNat (n : Nat) : UInt256 :=
   ⟨BitVec.ofNat 256 n⟩
 
-def toNat (u : UInt256) : ℕ := u.toBitVec.toNat
+def toNat (u : UInt256) : Nat := u.toBitVec.toNat
 
 @[simp]
 theorem val_mk (bv : BitVec 256) : (UInt256.mk bv).val = bv.toFin := rfl
@@ -124,8 +120,8 @@ instance : Std.LawfulBEqCmp uint256Cmp where
       subst hab
       exact Std.ReflCmp.compare_self (cmp := (compare : Nat → Nat → Ordering)) (a := a.toBitVec.toNat)
 
-instance {n : ℕ} : OfNat (Fin UInt256.size) n := ⟨Fin.ofNat _ n⟩
-instance {n : ℕ} : OfNat UInt256 n := ⟨ofNat n⟩
+instance {n : Nat} : OfNat (Fin UInt256.size) n := ⟨Fin.ofNat _ n⟩
+instance {n : Nat} : OfNat UInt256 n := ⟨ofNat n⟩
 instance : Inhabited UInt256 := ⟨ofNat 0⟩
 
 end UInt256
@@ -138,17 +134,17 @@ section CastUtils
 
 open EvmYul UInt256
 
-abbrev Nat.toUInt256 : ℕ → UInt256 := ofNat
+abbrev Nat.toUInt256 : Nat → UInt256 := ofNat
 abbrev UInt8.toUInt256 (a : UInt8) : UInt256 :=
   ⟨BitVec.ofFin ⟨a.toNat, Nat.lt_trans a.toFin.2 (by decide)⟩⟩
 def Bool.toUInt256 (b : Bool) : UInt256 :=
   if b then UInt256.ofNat 1 else UInt256.ofNat 0
 
 @[simp]
-lemma Bool.toUInt256_true : true.toUInt256 = UInt256.ofNat 1 := rfl
+theorem Bool.toUInt256_true : true.toUInt256 = UInt256.ofNat 1 := rfl
 
 @[simp]
-lemma Bool.toUInt256_false : false.toUInt256 = UInt256.ofNat 0 := rfl
+theorem Bool.toUInt256_false : false.toUInt256 = UInt256.ofNat 0 := rfl
 
 end CastUtils
 
@@ -161,7 +157,7 @@ def sub (a b : UInt256) : UInt256 := ⟨a.toBitVec - b.toBitVec⟩
 def mul (a b : UInt256) : UInt256 := ⟨a.toBitVec * b.toBitVec⟩
 def div (a b : UInt256) : UInt256 := ⟨a.toBitVec / b.toBitVec⟩
 def mod (a b : UInt256) : UInt256 := if b.val == 0 then ⟨0⟩ else ⟨a.toBitVec % b.toBitVec⟩
-def modn (a : UInt256) (n : ℕ) : UInt256 := ⟨BitVec.ofFin (Fin.modn a.val n)⟩
+def modn (a : UInt256) (n : Nat) : UInt256 := ⟨BitVec.ofFin (Fin.modn a.val n)⟩
 def land (a b : UInt256) : UInt256  := ⟨BitVec.ofFin (Fin.land a.val b.val)⟩
 def lor (a b : UInt256) : UInt256   := ⟨BitVec.ofFin (Fin.lor a.val b.val)⟩
 def xor (a b : UInt256) : UInt256   := ⟨BitVec.ofFin (Fin.xor a.val b.val)⟩
@@ -180,7 +176,7 @@ instance : Sub UInt256 := ⟨UInt256.sub⟩
 instance : Mul UInt256 := ⟨UInt256.mul⟩
 instance : Div UInt256 := ⟨UInt256.div⟩
 instance : Mod UInt256 := ⟨UInt256.mod⟩
-instance : HMod UInt256 ℕ UInt256 := ⟨UInt256.modn⟩
+instance : HMod UInt256 Nat UInt256 := ⟨UInt256.modn⟩
 
 @[simp] theorem add_toBitVec (a b : UInt256) : (a + b).toBitVec = a.toBitVec + b.toBitVec := rfl
 @[simp] theorem sub_toBitVec (a b : UInt256) : (a - b).toBitVec = a.toBitVec - b.toBitVec := rfl
@@ -193,12 +189,6 @@ instance : LT UInt256 where
 instance : LE UInt256 where
   le a b := LE.le a.val b.val
 
-instance : Preorder UInt256 where
-  le_refl := by intro; apply Nat.le_refl
-  le_trans := by intro _ _ _ h₁ h₂ ; apply Nat.le_trans h₁ h₂
-  lt := fun a b => a ≤ b ∧ ¬b ≤ a
-  lt_iff_le_not_ge := by intros; rfl
-
 def complement (a : UInt256) : UInt256 := ⟨BitVec.ofFin (0 - (a.val + 1))⟩
 
 def lnot (a : UInt256) : UInt256 := ofNat (UInt256.size - 1) - a
@@ -208,10 +198,10 @@ def abs (a : UInt256) : UInt256 :=
   then ⟨BitVec.ofFin (a.val * (-1))⟩
   else a
 
-def fromSigned (a : UInt256) : ℤ :=
+def fromSigned (a : UInt256) : Int :=
   if a.toNat < 2^255 then a.val else - (Nat.xor (UInt256.size - 1) a.val) - 1
 
-def toSigned (i : ℤ) : UInt256 :=
+def toSigned (i : Int) : UInt256 :=
   match i with
     | .ofNat n => ofNat n
     | .negSucc n => ofNat (UInt256.size - 1 - n)
@@ -219,7 +209,7 @@ def toSigned (i : ℤ) : UInt256 :=
 instance : Complement UInt256 := ⟨EvmYul.UInt256.complement⟩
 
 /-- Binary exponentiation accumulator. Made public for downstream verification. -/
-def powAux (a : UInt256) (c : UInt256) : ℕ → UInt256
+def powAux (a : UInt256) (c : UInt256) : Nat → UInt256
   | 0 => a
   | n@(_ + 1) => if n % 2 == 1
                  then powAux (a * c) (c * c) (n / 2)
@@ -254,7 +244,7 @@ def byteAt (a b : UInt256) : UInt256 :=
   if a > ⟨31⟩ then ⟨0⟩ else
     b >>> (UInt256.ofNat ((31 - a.toNat) * 8)) &&& ⟨0xFF⟩
 
-def sgn (a : UInt256) : ℤ :=
+def sgn (a : UInt256) : Int :=
   if 2 ^ 255 <= a.toNat then
     -1
   else
@@ -349,7 +339,7 @@ def uint256OfInt (x : Int) : Nat :=
   (x % (2 ^ 256 : Int)).toNat
 
 -- | Convert from a list of little-endian bytes to a natural number.
-def fromBytes' : List UInt8 → ℕ
+def fromBytes' : List UInt8 → Nat
 | [] => 0
 | b :: bs => b.toFin.val + 2^8 * fromBytes' bs
 
@@ -363,16 +353,16 @@ private def packUInt64LE (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) : UInt64 :=
   (b6.toUInt64 <<< 48) |||
   (b7.toUInt64 <<< 56)
 
-private def fromBytesTail : List UInt8 → ℕ
+private def fromBytesTail : List UInt8 → Nat
   | [] => 0
   | b :: bs => b.toNat + (fromBytesTail bs <<< 8)
 
-def fromBytesFast : List UInt8 → ℕ
+def fromBytesFast : List UInt8 → Nat
   | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
     (packUInt64LE b0 b1 b2 b3 b4 b5 b6 b7).toNat + (fromBytesFast rest <<< 64)
   | bs => fromBytesTail bs
 
-private lemma uint8_shiftLeft_toNat (b : UInt8) (k : UInt64) (m : ℕ)
+private theorem uint8_shiftLeft_toNat (b : UInt8) (k : UInt64) (m : Nat)
     (hkm : k.toNat = m) (hm : m ≤ 56) :
     (b.toUInt64 <<< k).toNat = 2 ^ m * b.toNat := by
   rw [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64, hkm,
@@ -384,11 +374,11 @@ private lemma uint8_shiftLeft_toNat (b : UInt8) (k : UInt64) (m : ℕ)
     exact Nat.pow_le_pow_right (by decide) (by omega)
   exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hb (Nat.two_pow_pos _)) hpow
 
-private lemma or_two_pow_mul_eq_add {a k : ℕ} (ha : a < 2 ^ k) (b : ℕ) :
+private theorem or_two_pow_mul_eq_add {a k : Nat} (ha : a < 2 ^ k) (b : Nat) :
     a ||| (2 ^ k * b) = a + 2 ^ k * b := by
   rw [Nat.or_comm, ← Nat.two_pow_add_eq_or_of_lt ha b, Nat.add_comm]
 
-private lemma add_two_pow_mul_lt {a b k : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ 8) :
+private theorem add_two_pow_mul_lt {a b k : Nat} (ha : a < 2 ^ k) (hb : b < 2 ^ 8) :
     a + 2 ^ k * b < 2 ^ (k + 8) := by
   have h1 : b + 1 ≤ 2 ^ 8 := hb
   have h2 : 2 ^ k * (b + 1) ≤ 2 ^ k * 2 ^ 8 := Nat.mul_le_mul_left (2 ^ k) h1
@@ -396,7 +386,7 @@ private lemma add_two_pow_mul_lt {a b k : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ 8)
   rw [Nat.pow_add]
   exact Nat.lt_of_lt_of_le (Nat.add_lt_add_right ha (2 ^ k * b)) h2
 
-private lemma packUInt64LE_toNat (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+private theorem packUInt64LE_toNat (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     (packUInt64LE b0 b1 b2 b3 b4 b5 b6 b7).toNat =
       b0.toNat + 2 ^ 8 * b1.toNat + 2 ^ 16 * b2.toNat + 2 ^ 24 * b3.toNat +
       2 ^ 32 * b4.toNat + 2 ^ 40 * b5.toNat + 2 ^ 48 * b6.toNat + 2 ^ 56 * b7.toNat := by
@@ -429,19 +419,19 @@ private lemma packUInt64LE_toNat (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     add_two_pow_mul_lt h5 b6.toBitVec.isLt
   rw [or_two_pow_mul_eq_add h6]
 
-private lemma fromBytesTail_eq (bs : List UInt8) : fromBytes' bs = fromBytesTail bs := by
+private theorem fromBytesTail_eq (bs : List UInt8) : fromBytes' bs = fromBytesTail bs := by
   induction bs with
   | nil => rfl
   | cons b bs ih =>
     simp only [fromBytes', fromBytesTail]
     rw [ih, UInt8.toFin_val, Nat.shiftLeft_eq, Nat.mul_comm (2 ^ 8)]
 
-private lemma fromBytes'_8 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) (rest : List UInt8) :
+private theorem fromBytes'_8 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) (rest : List UInt8) :
     fromBytes' (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) =
       (b0.toNat + 2 ^ 8 * b1.toNat + 2 ^ 16 * b2.toNat + 2 ^ 24 * b3.toNat +
        2 ^ 32 * b4.toNat + 2 ^ 40 * b5.toNat + 2 ^ 48 * b6.toNat + 2 ^ 56 * b7.toNat) +
       2 ^ 64 * fromBytes' rest := by
-  have s1 : ∀ (x y p : ℕ), 2 ^ p * (x + 2 ^ 8 * y) = 2 ^ p * x + 2 ^ (p + 8) * y := by
+  have s1 : ∀ (x y p : Nat), 2 ^ p * (x + 2 ^ 8 * y) = 2 ^ p * x + 2 ^ (p + 8) * y := by
     intro x y p
     rw [Nat.mul_add, ← Nat.mul_assoc, ← Nat.pow_add]
   change b0.toNat + 2 ^ 8 * (b1.toNat + 2 ^ 8 * (b2.toNat + 2 ^ 8 * (b3.toNat +
@@ -455,7 +445,7 @@ private lemma fromBytes'_8 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) (rest : List UInt8)
   rw [s1 _ _ 48, ← Nat.add_assoc]
   rw [s1 _ _ 56, ← Nat.add_assoc]
 
-private lemma fromBytes'_eq_fromBytesFast : ∀ bs : List UInt8, fromBytes' bs = fromBytesFast bs
+private theorem fromBytes'_eq_fromBytesFast : ∀ bs : List UInt8, fromBytes' bs = fromBytesFast bs
   | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest => by
     have ih := fromBytes'_eq_fromBytesFast rest
     have hstep : fromBytesFast (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) =
@@ -474,32 +464,32 @@ private lemma fromBytes'_eq_fromBytesFast : ∀ bs : List UInt8, fromBytes' bs =
 @[csimp] theorem fromBytes'_eq_fast : @fromBytes' = @fromBytesFast :=
   funext fromBytes'_eq_fromBytesFast
 
-def fromBytesBigEndian : List UInt8 → ℕ := fromBytes' ∘ List.reverse
-def fromByteArrayBigEndian (b : ByteArray) : ℕ := fromBytesBigEndian b.data.toList
+def fromBytesBigEndian : List UInt8 → Nat := fromBytes' ∘ List.reverse
+def fromByteArrayBigEndian (b : ByteArray) : Nat := fromBytesBigEndian b.data.toList
 
 variable {bs : List UInt8}
-         {n : ℕ}
+         {n : Nat}
 
 -- | A bound for the natural number value of a list of bytes.
-lemma fromBytes'_le : fromBytes' bs < 2^(8 * bs.length) := by
+theorem fromBytes'_le : fromBytes' bs < 2^(8 * bs.length) := by
   induction bs with
   | nil => unfold fromBytes'; simp
   | cons b bs ih =>
     unfold fromBytes'
     have h : b.toFin.val < 256 := b.toFin.isLt
     simp only [List.length_cons, Nat.mul_succ, Nat.pow_add, Nat.mul_comm (2 ^ (8 * bs.length))]
-    have h8 : (2 ^ 8 : ℕ) = 256 := rfl
+    have h8 : (2 ^ 8 : Nat) = 256 := rfl
     rw [h8]
     omega
 
 -- | The natural number value of a length 32 list of bytes is < 2^256.
-lemma fromBytes'_UInt256_le (h : bs.length = 32) : fromBytes' bs < 2^256 := by
+theorem fromBytes'_UInt256_le (h : bs.length = 32) : fromBytes' bs < 2^256 := by
     have h' := @fromBytes'_le bs
     rw [h] at h'
     exact h'
 
 -- | Convert a natural number into a list of bytes.
-private def toBytes' : ℕ → List UInt8
+private def toBytes' : Nat → List UInt8
   | 0 => []
   | n@(.succ n') =>
     let byte : UInt8 := ⟨Nat.mod n UInt8.size, Nat.mod_lt _ (by decide)⟩
@@ -509,7 +499,7 @@ private def toBytes' : ℕ → List UInt8
       exact Nat.div_lt_self (Nat.zero_lt_succ n') (by decide)
     byte :: toBytes' (n / UInt8.size)
 
-private lemma toBytes'_pos {m : ℕ} (hm : 0 < m) :
+private theorem toBytes'_pos {m : Nat} (hm : 0 < m) :
     toBytes' m = UInt8.ofNat m :: toBytes' (m / 256) := by
   cases m with
   | zero => contradiction
@@ -533,7 +523,7 @@ decreasing_by
   rw [h8, Nat.shiftRight_eq_div_pow]
   exact Nat.div_lt_self hw (by decide)
 
-def toBytesFast (n : ℕ) : List UInt8 :=
+def toBytesFast (n : Nat) : List UInt8 :=
   let q := n >>> 64
   if _hq : q = 0 then
     toBytesUInt64 (UInt64.ofNat n)
@@ -556,7 +546,7 @@ decreasing_by
   have hn : 0 < n := Nat.pos_of_ne_zero fun h0 => by subst h0; simp at hq'
   exact Nat.div_lt_self hn (by decide)
 
-private lemma toBytesUInt64_eq (w : UInt64) : toBytes' w.toNat = toBytesUInt64 w := by
+private theorem toBytesUInt64_eq (w : UInt64) : toBytes' w.toNat = toBytesUInt64 w := by
   unfold toBytesUInt64
   split
   · rename_i h
@@ -579,13 +569,13 @@ private lemma toBytesUInt64_eq (w : UInt64) : toBytes' w.toNat = toBytesUInt64 w
     rw [hhead, ← hshift, toBytesUInt64_eq (w >>> 8)]
 termination_by w.toNat
 
-private lemma uint64_ofNat_toUInt8 (n : ℕ) :
+private theorem uint64_ofNat_toUInt8 (n : Nat) :
     (UInt64.ofNat n).toUInt8 = UInt8.ofNat n := by
   apply UInt8.toNat_inj.mp
   rw [UInt64.toNat_toUInt8, UInt64.toNat_ofNat', UInt8.toNat_ofNat']
   exact Nat.mod_mod_of_dvd n ⟨2 ^ 56, by rw [← Nat.pow_add]⟩
 
-private lemma uint64_shiftRight_toUInt8 (n : ℕ) (k : UInt64) (m : ℕ)
+private theorem uint64_shiftRight_toUInt8 (n : Nat) (k : UInt64) (m : Nat)
     (hkm : k.toNat = m) (hm : m ≤ 56) :
     (UInt64.ofNat n >>> k).toUInt8 = UInt8.ofNat (n / 2 ^ m) := by
   apply UInt8.toNat_inj.mp
@@ -609,7 +599,7 @@ private lemma uint64_shiftRight_toUInt8 (n : ℕ) (k : UInt64) (m : ℕ)
             rw [Nat.mul_assoc]
   rw [hdiv, Nat.add_mul_mod_self_left]
 
-private lemma toBytes'_eq_toBytesFast (n : ℕ) : toBytes' n = toBytesFast n := by
+private theorem toBytes'_eq_toBytesFast (n : Nat) : toBytes' n = toBytesFast n := by
   unfold toBytesFast
   dsimp only
   split
@@ -625,11 +615,11 @@ private lemma toBytes'_eq_toBytesFast (n : ℕ) : toBytes' n = toBytesFast n := 
       exact h'
     have hge : 2 ^ 64 ≤ n := Decidable.by_contra fun hlt =>
       Nat.ne_of_gt hqpos (Nat.div_eq_of_lt (Nat.lt_of_not_ge hlt))
-    have hdiv_pos : ∀ k : ℕ, k ≤ 56 → 0 < n / 2 ^ k := fun k hk =>
+    have hdiv_pos : ∀ k : Nat, k ≤ 56 → 0 < n / 2 ^ k := fun k hk =>
       Nat.div_pos (Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega)) hge) (Nat.two_pow_pos k)
     have h0 : 0 < n := Nat.lt_of_lt_of_le (Nat.two_pow_pos 64) hge
-    have hstep : ∀ k m : ℕ, k + 8 = m → n / 2 ^ k / 256 = n / 2 ^ m := fun k m hkm => by
-      rw [Nat.div_div_eq_div_mul, show (256 : ℕ) = 2 ^ 8 from rfl, ← Nat.pow_add, hkm]
+    have hstep : ∀ k m : Nat, k + 8 = m → n / 2 ^ k / 256 = n / 2 ^ m := fun k m hkm => by
+      rw [Nat.div_div_eq_div_mul, show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_add, hkm]
     rw [toBytes'_pos h0, show n / 256 = n / 2 ^ 8 from rfl]
     rw [toBytes'_pos (hdiv_pos 8 (by decide)), hstep 8 16 rfl]
     rw [toBytes'_pos (hdiv_pos 16 (by decide)), hstep 16 24 rfl]
@@ -655,15 +645,15 @@ termination_by n
 @[csimp] theorem toBytes'_eq_fast : @toBytes' = @toBytesFast :=
   funext toBytes'_eq_toBytesFast
 
-def toBytesBigEndian : ℕ → List UInt8 := List.reverse ∘ toBytes'
+def toBytesBigEndian : Nat → List UInt8 := List.reverse ∘ toBytes'
 
 @[simp]
-lemma toBytesBigEndian_128 : toBytesBigEndian 128 = [UInt8.ofNat 128] := by
+theorem toBytesBigEndian_128 : toBytesBigEndian 128 = [UInt8.ofNat 128] := by
   simp [toBytesBigEndian, toBytes', UInt8.size]
   decide
 
 -- | If n < 2⁸ᵏ, then (toBytes' n).length ≤ k.
-lemma toBytes'_le {k : ℕ} (h : n < 2 ^ (8 * k)) : (toBytes' n).length ≤ k := by
+theorem toBytes'_le {k : Nat} (h : n < 2 ^ (8 * k)) : (toBytes' n).length ≤ k := by
   induction k generalizing n with
   | zero =>
     simp at h
@@ -680,7 +670,7 @@ lemma toBytes'_le {k : ℕ} (h : n < 2 ^ (8 * k)) : (toBytes' n).length ≤ k :=
       exact h
 
 -- | If n < 2²⁵⁶, then (toBytes' n).length ≤ 32.
-lemma toBytes'_UInt256_le (h : n < UInt256.size) : (toBytes' n).length ≤ 32 := toBytes'_le h
+theorem toBytes'_UInt256_le (h : n < UInt256.size) : (toBytes' n).length ≤ 32 := toBytes'_le h
 
 /-- The big-endian byte expansion of a value below `UInt256.size` fits in 32 bytes.
 
@@ -691,21 +681,21 @@ theorem length_toBytesBigEndian_le (h : n < UInt256.size) :
     (toBytesBigEndian n).length ≤ 32 := by
   simpa [toBytesBigEndian] using toBytes'_UInt256_le h
 
-lemma toBytesBigEndian_UInt256_len_le (val : UInt256) :
+theorem toBytesBigEndian_UInt256_len_le (val : UInt256) :
     (toBytesBigEndian val.toNat).length ≤ 32 :=
   length_toBytesBigEndian_le val.val.isLt
 
 -- | Zero-pad a list of bytes up to some length, adding the zeroes on the right.
-private def zeroPadBytes (n : ℕ) (bs : List UInt8) : List UInt8 :=
+private def zeroPadBytes (n : Nat) (bs : List UInt8) : List UInt8 :=
   bs ++ (List.replicate (n - bs.length)) 0
 
 -- | The length of a `zeroPadBytes` call is its first argument.
-lemma zeroPadBytes_len (h : bs.length ≤ n) : (zeroPadBytes n bs).length = n := by
+theorem zeroPadBytes_len (h : bs.length ≤ n) : (zeroPadBytes n bs).length = n := by
   simp only [zeroPadBytes, List.length_append, List.length_replicate]
   omega
 
 -- | Appending a bunch of zeroes to a little-endian list of bytes doesn't change its value.
-lemma extend_bytes_zero : fromBytes' (bs ++ List.replicate n 0) = fromBytes' bs := by
+theorem extend_bytes_zero : fromBytes' (bs ++ List.replicate n 0) = fromBytes' bs := by
   induction bs with
   | nil =>
     simp only [List.nil_append, fromBytes']
@@ -717,13 +707,13 @@ lemma extend_bytes_zero : fromBytes' (bs ++ List.replicate n 0) = fromBytes' bs 
       rfl
   | cons _ _ ih => simp [fromBytes', ih]
 
--- | The ℕ value of a little-endian list of bytes is invariant under right zero-padding up to length 32.
+-- | The Nat value of a little-endian list of bytes is invariant under right zero-padding up to length 32.
 @[simp]
-lemma fromBytes'_zeroPadBytes_32_eq : fromBytes' (zeroPadBytes 32 bs) = fromBytes' bs := extend_bytes_zero
+theorem fromBytes'_zeroPadBytes_32_eq : fromBytes' (zeroPadBytes 32 bs) = fromBytes' bs := extend_bytes_zero
 
 -- | Casting a natural number to a list of bytes and back is the identity.
 @[simp]
-lemma fromBytes'_toBytes' {x : ℕ} : fromBytes' (toBytes' x) = x := by
+theorem fromBytes'_toBytes' {x : Nat} : fromBytes' (toBytes' x) = x := by
   match x with
   | .zero => simp [toBytes', fromBytes']
   | .succ n =>
@@ -734,27 +724,27 @@ lemma fromBytes'_toBytes' {x : ℕ} : fromBytes' (toBytes' x) = x := by
     exact Nat.mod_add_div (n + 1) 256
 
 @[simp]
-lemma fromBytesBigEndian_toBytesBigEndian (x : ℕ) :
+theorem fromBytesBigEndian_toBytesBigEndian (x : Nat) :
     fromBytesBigEndian (toBytesBigEndian x) = x := by
   unfold fromBytesBigEndian toBytesBigEndian
   simp [fromBytes'_toBytes']
 
 @[simp]
-lemma fromBytesBigEndian_zeroes_append (n : ℕ) (bs : List UInt8) :
+theorem fromBytesBigEndian_zeroes_append (n : Nat) (bs : List UInt8) :
     fromBytesBigEndian (List.replicate n 0 ++ bs) = fromBytesBigEndian bs := by
   unfold fromBytesBigEndian
   change fromBytes' ((List.replicate n 0 ++ bs).reverse) = fromBytes' bs.reverse
   rw [List.reverse_append]
   simp [extend_bytes_zero]
 
-def fromBytes! (bs : List UInt8) : ℕ := fromBytes' (bs.take 32)
+def fromBytes! (bs : List UInt8) : Nat := fromBytes' (bs.take 32)
 
-private lemma fromBytes_was_good_all_year_long
+private theorem fromBytes_was_good_all_year_long
     (h : bs.length ≤ 32) : fromBytes' bs < 2^256 :=
   Nat.lt_of_lt_of_le fromBytes'_le (Nat.pow_le_pow_right (by decide) (by omega))
 
 @[simp]
-lemma fromBytes_wasnt_naughty : fromBytes! bs < 2^256 :=
+theorem fromBytes_wasnt_naughty : fromBytes! bs < 2^256 :=
   fromBytes_was_good_all_year_long (by simp [Nat.min_le_left])
 
 -- Convenience function for spooning into UInt256.
@@ -776,23 +766,23 @@ mentioning `toBytes'`. -/
 
 /-- The width-`w` little-endian base-256 expansion of `n`. Structural in the
 width, hence unfoldable by consumers, unlike `toBytes'`. -/
-def toLeBytesFixed : ℕ → ℕ → List UInt8
+def toLeBytesFixed : Nat → Nat → List UInt8
   | _, 0 => []
   | n, w + 1 => UInt8.ofNat (n % 256) :: toLeBytesFixed (n / 256) w
 
 /-- The width-`w` big-endian base-256 expansion of `n`. -/
-def toBeBytesFixed (n w : ℕ) : List UInt8 := (toLeBytesFixed n w).reverse
+def toBeBytesFixed (n w : Nat) : List UInt8 := (toLeBytesFixed n w).reverse
 
-@[simp] lemma length_toLeBytesFixed (n w : ℕ) : (toLeBytesFixed n w).length = w := by
+@[simp] theorem length_toLeBytesFixed (n w : Nat) : (toLeBytesFixed n w).length = w := by
   induction w generalizing n with
   | zero => rfl
   | succ w ih => simp [toLeBytesFixed, ih]
 
-@[simp] lemma length_toBeBytesFixed (n w : ℕ) : (toBeBytesFixed n w).length = w := by
+@[simp] theorem length_toBeBytesFixed (n w : Nat) : (toBeBytesFixed n w).length = w := by
   simp [toBeBytesFixed]
 
 /-- **Every digit of the little-endian expansion, in closed form.** -/
-lemma getElem_toLeBytesFixed (n w i : ℕ) (h : i < (toLeBytesFixed n w).length) :
+theorem getElem_toLeBytesFixed (n w i : Nat) (h : i < (toLeBytesFixed n w).length) :
     (toLeBytesFixed n w)[i] = UInt8.ofNat (n / 256 ^ i % 256) := by
   induction w generalizing n i with
   | zero => simp at h
@@ -808,39 +798,39 @@ lemma getElem_toLeBytesFixed (n w i : ℕ) (h : i < (toLeBytesFixed n w).length)
 
 /-- **Every digit of the big-endian expansion, in closed form.** Index `i`
 counts from the most significant end, so it names the `w - 1 - i`-th power. -/
-lemma getElem_toBeBytesFixed (n w i : ℕ) (h : i < (toBeBytesFixed n w).length) :
+theorem getElem_toBeBytesFixed (n w i : Nat) (h : i < (toBeBytesFixed n w).length) :
     (toBeBytesFixed n w)[i] = UInt8.ofNat (n / 256 ^ (w - 1 - i) % 256) := by
   have hi : i < w := by simpa using h
   show (toLeBytesFixed n w).reverse[i]'(by simpa using hi) = _
   rw [List.getElem_reverse (by simp; omega), getElem_toLeBytesFixed]
   simp only [length_toLeBytesFixed]
 
-/-- `getElem_toLeBytesFixed` with the byte read as a `ℕ`. -/
-lemma toNat_getElem_toLeBytesFixed (n w i : ℕ) (h : i < (toLeBytesFixed n w).length) :
+/-- `getElem_toLeBytesFixed` with the byte read as a `Nat`. -/
+theorem toNat_getElem_toLeBytesFixed (n w i : Nat) (h : i < (toLeBytesFixed n w).length) :
     ((toLeBytesFixed n w)[i]).toNat = n / 256 ^ i % 256 := by
   rw [getElem_toLeBytesFixed]
   simp
 
-/-- `getElem_toBeBytesFixed` with the byte read as a `ℕ`. This is the form a
-consumer working with a `List ℕ` of published bytes wants. -/
-lemma toNat_getElem_toBeBytesFixed (n w i : ℕ) (h : i < (toBeBytesFixed n w).length) :
+/-- `getElem_toBeBytesFixed` with the byte read as a `Nat`. This is the form a
+consumer working with a `List Nat` of published bytes wants. -/
+theorem toNat_getElem_toBeBytesFixed (n w i : Nat) (h : i < (toBeBytesFixed n w).length) :
     ((toBeBytesFixed n w)[i]).toNat = n / 256 ^ (w - 1 - i) % 256 := by
   rw [getElem_toBeBytesFixed]
   simp
 
-@[simp] lemma toLeBytesFixed_zero (w : ℕ) : toLeBytesFixed 0 w = List.replicate w 0 := by
+@[simp] theorem toLeBytesFixed_zero (w : Nat) : toLeBytesFixed 0 w = List.replicate w 0 := by
   induction w with
   | zero => rfl
   | succ w ih => simp [toLeBytesFixed, ih, List.replicate_succ]
 
 /-- `zeroPadBytes` commutes with `cons` once the width has a successor to spend. -/
-private lemma zeroPadBytes_cons (w : ℕ) (b : UInt8) (bs : List UInt8) :
+private theorem zeroPadBytes_cons (w : Nat) (b : UInt8) (bs : List UInt8) :
     zeroPadBytes (w + 1) (b :: bs) = b :: zeroPadBytes w bs := by
   simp [zeroPadBytes]
 
 /-- The equation for `toBytes'` at a successor, restated with `UInt8.ofNat` in
 place of the raw `UInt8` constructor the definition uses. -/
-private lemma toBytes'_succ (m : ℕ) :
+private theorem toBytes'_succ (m : Nat) :
     toBytes' (m + 1) = UInt8.ofNat ((m + 1) % 256) :: toBytes' ((m + 1) / 256) := by
   rw [toBytes']
   refine congrArg (· :: _) ?_
@@ -850,8 +840,8 @@ private lemma toBytes'_succ (m : ℕ) :
 
 /-- The one place `toBytes'` still appears: the variable-length private expansion
 is the fixed-width public one with the leading zeroes dropped. -/
-private lemma zeroPadBytes_toBytes' (w : ℕ) :
-    ∀ n : ℕ, n < 256 ^ w → zeroPadBytes w (toBytes' n) = toLeBytesFixed n w := by
+private theorem zeroPadBytes_toBytes' (w : Nat) :
+    ∀ n : Nat, n < 256 ^ w → zeroPadBytes w (toBytes' n) = toLeBytesFixed n w := by
   induction w with
   | zero =>
     intro n h
@@ -871,15 +861,15 @@ private lemma zeroPadBytes_toBytes' (w : ℕ) :
 /-- **The bridge.** The fixed-width big-endian expansion is the variable-length
 one (`toBytesBigEndian`) left-padded with zeroes — which is exactly the shape
 `UInt256.toByteArray` is built in. -/
-theorem toBeBytesFixed_eq_zeroPad (n w : ℕ) (h : n < 256 ^ w) :
+theorem toBeBytesFixed_eq_zeroPad (n w : Nat) (h : n < 256 ^ w) :
     toBeBytesFixed n w
       = List.replicate (w - (toBytesBigEndian n).length) 0 ++ toBytesBigEndian n := by
   unfold toBeBytesFixed
   rw [← zeroPadBytes_toBytes' w n h]
   simp [zeroPadBytes, toBytesBigEndian, List.reverse_append]
 
-private lemma two_five_six_pow_32 : (256 : ℕ) ^ 32 = UInt256.size := by
-  calc (256 : ℕ) ^ 32
+private theorem two_five_six_pow_32 : (256 : Nat) ^ 32 = UInt256.size := by
+  calc (256 : Nat) ^ 32
       = (2 ^ 8) ^ 32 := rfl
     _ = 2 ^ (8 * 32) := (Nat.pow_mul 2 8 32).symm
     _ = UInt256.size := rfl
@@ -890,16 +880,16 @@ theorem toBytes!_eq_toLeBytesFixed (v : UInt256) :
     toBytes! v = toLeBytesFixed v.toNat 32 :=
   zeroPadBytes_toBytes' 32 v.toNat (by rw [two_five_six_pow_32]; exact v.val.isLt)
 
-private lemma toLeBytesFixed_fromBytes' :
+private theorem toLeBytesFixed_fromBytes' :
     ∀ (ls : List UInt8), toLeBytesFixed (fromBytes' ls) ls.length = ls
   | [] => rfl
   | b :: ls => by
     simp only [List.length_cons, toLeBytesFixed, fromBytes']
     have hb : b.toFin.val < 256 := b.toFin.isLt
     have hmod : (b.toFin.val + 2 ^ 8 * fromBytes' ls) % 256 = b.toFin.val := by
-      rw [show (2 ^ 8 : ℕ) = 256 from rfl, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
+      rw [show (2 ^ 8 : Nat) = 256 from rfl, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
     have hdiv : (b.toFin.val + 2 ^ 8 * fromBytes' ls) / 256 = fromBytes' ls := by
-      rw [show (2 ^ 8 : ℕ) = 256 from rfl, Nat.add_mul_div_left _ _ (by decide),
+      rw [show (2 ^ 8 : Nat) = 256 from rfl, Nat.add_mul_div_left _ _ (by decide),
         Nat.div_eq_of_lt hb, Nat.zero_add]
     rw [hmod, hdiv, toLeBytesFixed_fromBytes' ls]
     have hbyte : UInt8.ofNat b.toFin.val = b := by

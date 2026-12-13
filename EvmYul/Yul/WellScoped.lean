@@ -133,7 +133,7 @@ instance (f : FunctionDefinition) : Decidable f.WellScoped :=
 /-- Boolean well-scopedness check for a Yul contract (dispatcher and every function). -/
 def Ast.YulContract.isWellScoped (c : YulContract) : Bool :=
   (checkStmt [] {} c.dispatcher).isSome &&
-    c.functions.all (fun _ f => f.isWellScoped)
+    c.functions.foldl (fun acc _ f => acc && f.isWellScoped) true
 
 /-- A Yul contract is well-scoped when its dispatcher and all of its functions are well-scoped. -/
 def Ast.YulContract.WellScoped (c : YulContract) : Prop :=
@@ -289,39 +289,42 @@ theorem checkCases_mem {sc : Scope} {ctx : ScopeCtx}
       | head => exact ⟨sc₀, hb⟩
       | tail _ hMem' => exact ih hCases hMem'
 
-theorem finmap_all_lookup {α : Type _} [DecidableEq α] {β : α → Type _}
-    {f : ∀ a, β a → Bool} {m : Finmap β}
-    (hall : m.all f = true) {k : α} {v : β k} (hl : m.lookup k = some v) :
+theorem treeMap_foldl_and_get? {α β : Type} {cmp : α → α → Ordering}
+    [Std.TransCmp cmp] [Std.LawfulEqCmp cmp]
+    {f : α → β → Bool} {m : Std.TreeMap α β cmp}
+    (hall : m.foldl (fun acc k v => acc && f k v) true = true) {k : α} {v : β}
+    (hl : m.get? k = some v) :
     f k v = true := by
-  induction m using Finmap.induction_on with
-  | _ a =>
-    have hmem : Sigma.mk k v ∈ a.entries := Finmap.lookup_eq_some_iff.mp hl
-    change List.foldl (fun acc (s : Sigma β) => acc && f s.1 s.2) true a.entries = true at hall
-    have hgo : ∀ (b : Bool) (xs : List (Sigma β)),
-        List.foldl (fun acc (s : Sigma β) => acc && f s.1 s.2) b xs = true →
-        b = true ∧ ∀ s ∈ xs, f s.1 s.2 = true := by
-      intro b xs
-      induction xs generalizing b with
-      | nil =>
-        intro h
-        exact ⟨h, fun _ hm => False.elim (List.not_mem_nil hm)⟩
-      | cons x xs ih =>
-        intro h
-        obtain ⟨hb, hrest⟩ := ih (b && f x.1 x.2) h
-        have ⟨hb', hx⟩ : b = true ∧ f x.1 x.2 = true := by
-          cases b <;> cases hfx : f x.1 x.2 <;> simp_all
-        refine ⟨hb', fun s hs => ?_⟩
-        cases hs with
-        | head => exact hx
-        | tail _ hs' => exact hrest s hs'
-    exact (hgo true a.entries hall).2 ⟨k, v⟩ hmem
+  rw [Std.TreeMap.foldl_eq_foldl_toList] at hall
+  have hmem : (k, v) ∈ m.toList :=
+    Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr (by rwa [← Std.TreeMap.get?_eq_getElem?])
+  have hgo : ∀ (b : Bool) (xs : List (α × β)),
+      List.foldl (fun acc p => acc && f p.1 p.2) b xs = true →
+      b = true ∧ ∀ p ∈ xs, f p.1 p.2 = true := by
+    intro b xs
+    induction xs generalizing b with
+    | nil =>
+      intro h
+      exact ⟨h, fun _ hm => False.elim (List.not_mem_nil hm)⟩
+    | cons x xs ih =>
+      intro h
+      obtain ⟨hb, hrest⟩ := ih (b && f x.1 x.2) h
+      have ⟨hb', hx⟩ : b = true ∧ f x.1 x.2 = true := by
+        cases b <;> cases hfx : f x.1 x.2 <;> simp_all
+      refine ⟨hb', fun p hp => ?_⟩
+      cases hp with
+      | head => exact hx
+      | tail _ hp' => exact hrest p hp'
+  exact (hgo true m.toList hall).2 (k, v) hmem
 
 theorem default_yulContract_wellScoped : (default : YulContract).WellScoped := by
   unfold Ast.YulContract.WellScoped Ast.YulContract.isWellScoped
   have hdisp : (checkStmt [] {} (default : YulContract).dispatcher).isSome = true := by
     change (checkStmt [] {} (.Block [])).isSome = true
     simp [checkStmt, checkBlock]
-  have hfuns : (default : YulContract).functions.all (fun _ f => f.isWellScoped) = true := rfl
+  have hfuns :
+      (default : YulContract).functions.foldl (fun acc _ f => acc && f.isWellScoped) true = true :=
+    rfl
   rw [hdisp, hfuns]
   rfl
 
@@ -335,11 +338,11 @@ theorem Ast.YulContract.WellScoped.dispatcher {c : YulContract} (h : c.WellScope
 
 theorem Ast.YulContract.WellScoped.lookup {c : YulContract} (h : c.WellScoped)
     {name : YulFunctionName} {f : FunctionDefinition}
-    (hl : c.functions.lookup name = some f) :
+    (hl : c.functions.get? name = some f) :
     f.WellScoped := by
   unfold Ast.YulContract.WellScoped Ast.YulContract.isWellScoped at h
   simp only [Bool.and_eq_true] at h
-  exact finmap_all_lookup h.2 hl
+  exact treeMap_foldl_and_get? h.2 hl
 
 theorem Ast.FunctionDefinition.WellScoped.body {f : FunctionDefinition} (h : f.WellScoped) :
     (f.params ++ f.rets).Nodup ∧

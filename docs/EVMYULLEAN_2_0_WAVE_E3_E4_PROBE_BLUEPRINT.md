@@ -6,7 +6,7 @@
 1. `Conform/MultiFork.lean` defines:
    - `EVM.Fork.ofNetworkString (net : String) : Option EVM.Fork` mapping `"Shanghai"`, `"Cancun"`, `"Prague"`, and `"Osaka"` prefixes to `some .Shanghai`, `some .Cancun`, `some .Prague`, and `some .Osaka` (and returning `none` for unknown networks, proved by `ofNetworkString_unknown`).
    - `EVM.Fork.isSupportedConformNetwork (net : String) : Bool`.
-   - `EVM.Fork.transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork` and `EVM.Fork.forkForBlock (net : String) (timestamp : ℕ) : Option EVM.Fork`, handling `ShanghaiToCancunAtTime15k`, `CancunToPragueAtTime15k`, and `PragueToOsakaAtTime15k` (proved at `14999` and `15000` by `forkForBlock_*`).
+   - `EVM.Fork.transitionFork? (net : String) (timestamp : Nat) : Option EVM.Fork` and `EVM.Fork.forkForBlock (net : String) (timestamp : Nat) : Option EVM.Fork`, handling `ShanghaiToCancunAtTime15k`, `CancunToPragueAtTime15k`, and `PragueToOsakaAtTime15k` (proved at `14999` and `15000` by `forkForBlock_*`).
    - `Conform.checkIntrinsicGasForFork (fork : EVM.Fork) (tx : Transaction) : Bool`.
    - `Conform.effectiveGasRefund (gasUsed refundCounter : Nat) : Nat := min refundCounter (gasUsed / 5)` and `Conform.netGasUsedAfterRefund`, with `effectiveGasRefund_le_fifth`, `netGasUsedAfterRefund_ge_four_fifths`, `netGasUsedAfterRefund_mul_five`, and `effectiveGasRefund_at_cap`.
 2. `Conform/TestRunner.lean` dispatches each block using `EVM.Fork.transitionFork?` (falling back to `EVM.Fork.ofNetworkString test.network`) and threads `fork` through `validateTransaction`, `executeTransaction`, `runSystemCall`, and `validateBlock`.
@@ -36,5 +36,5 @@
 ## 3. Yul Gas Accounting Notes (`EvmYul/Yul/GasInterpreter.lean` & `EvmYul/Yul/Interpreter.lean`)
 
 - `yulPrimOpDynamicGas` and `yulMemoryExpansionGas` reuse `EvmYul.EVM.Gas` helpers (`CsloadPure`, `CsstorePure`, `CselfdestructPure`, `CexpPure`, `Ckeccak256Pure`, `CcopyPure`, `ClogPure`, `Ccall`, `R`, `memoryExpansionCostPure`).
-- `consumeYulGas (s : Yul.State) (cost : ℕ) : Except Yul.Exception Yul.State` deducts `cost` from `s.toMachineState.gasAvailable` and throws `.error .OutOfFuel` when `s.toMachineState.gasAvailable.toNat < cost` (`consumeYulGas_outOfFuel_iff`).
+- `consumeYulGas (s : Yul.State) (cost : Nat) : Except Yul.Exception Yul.State` deducts `cost` from `s.toMachineState.gasAvailable` and throws `.error .OutOfFuel` when `s.toMachineState.gasAvailable.toNat < cost` (`consumeYulGas_outOfFuel_iff`).
 - `primCallWithGas` wraps `primCall` with `consumeYulGas s₀ (yulOpTotalGas fork s₀ prim args)` (`primCallWithGas_outOfFuel_of_lt`, `primCallWithGas_eq_primCall_of_le`), while `primCall` and `exec` remain un-metered.

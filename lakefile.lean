@@ -1,9 +1,6 @@
 import Lake
 open Lake DSL System
 
-require mathlib from git
-  "https://github.com/leanprover-community/mathlib4.git"@"v4.35.0"
-
 package «evmyul» {
   moreLeanArgs := #["-DautoImplicit=false", "-DwarningAsError=true"]
   moreServerOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]

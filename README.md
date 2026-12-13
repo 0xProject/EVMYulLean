@@ -3,7 +3,7 @@ Where applicable, the underlying EVM primops are shared with the Yul model via `
 
 # Requirements
 
-- Lean 4 toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.35.0`)
+- Lean 4 toolchain pinned in `lean-toolchain` (`leanprover/lean4:v4.35.0`), with no external Lean package dependencies (core `Init`/`Std` only)
 - Python packages (required only for EVM conformance tests calling Python-backed precompiles such as `ecrecover`, BN254, and KZG point evaluation, not for `EvmYulYul` or `yulSemanticsTests`):
   `coincurve==21.0.0`, `typing-extensions==4.15.0`, `pycryptodome==3.23.0`, `eth-typing==5.2.1`, `py-ecc==8.0.0`
 

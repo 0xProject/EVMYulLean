@@ -13,9 +13,6 @@ section Model
 
 open Lean
 
-def AddrMap.keys {α : Type} [Inhabited α] (self : AddrMap α) : Multiset AccountAddress :=
-  .ofList <| self.toList.map Prod.fst
-
 abbrev Code := ByteArray
 
 abbrev Pre := PersistentAccountMap .EVM

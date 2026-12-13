@@ -346,30 +346,35 @@ theorem Exec.assign_var {x : Identifier} {id : Identifier} {code : Option YulCon
 /-- The value that the interpreter reads for the variable `id`: the value of the entry of `id`,
 and zero when `store` has no entry. -/
 private theorem getElem!_ok_of_lookup {id : Identifier} {shared : EvmYul.SharedState .Yul}
-    {store : VarStore} {res : Option EvmYul.UInt256} (hid : store.lookup id = res) :
+    {store : VarStore} {res : Option EvmYul.UInt256} (hid : store.get? id = res) :
     (Yul.State.Ok shared store)[id]! = res.getD (EvmYul.UInt256.ofNat 0) := by
   subst hid
   by_cases hmem : id ∈ store
   · simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte]
     rfl
-  · simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte,
-      Finmap.lookup_eq_none.mpr hmem]
+  · have hnone : store.get? id = none := by
+      cases h : store.get? id with
+      | none => rfl
+      | some v =>
+        exact absurd (Std.TreeMap.mem_iff_isSome_getElem?.mpr
+          (by rw [← Std.TreeMap.get?_eq_getElem?, h]; rfl)) hmem
+    simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte, hnone]
     rfl
 
-/-- Executes `let x := id` from `.Ok shared store` using a `store.lookup id = some v` witness. -/
+/-- Executes `let x := id` from `.Ok shared store` using a `store.get? id = some v` witness. -/
 theorem Exec.let_var_of_lookup {x : Identifier} {id : Identifier} {v : EvmYul.UInt256}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
-    (hid : store.lookup id = some v) :
+    (hid : store.get? id = some v) :
     Exec (.Let [x] (.some (.Var id))) code (.Ok shared store)
       (.ok ((Yul.State.Ok shared store).insert x v)) := by
   have hval : (Yul.State.Ok shared store)[id]! = v := getElem!_ok_of_lookup hid
   simpa [hval] using (Exec.let_var (x := x) (id := id) (code := code)
     (shared := shared) (store := store))
 
-/-- Executes `x := id` from `.Ok shared store` using a `store.lookup id = some v` witness. -/
+/-- Executes `x := id` from `.Ok shared store` using a `store.get? id = some v` witness. -/
 theorem Exec.assign_var_of_lookup {x : Identifier} {id : Identifier} {v : EvmYul.UInt256}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
-    (hid : store.lookup id = some v) :
+    (hid : store.get? id = some v) :
     Exec (.Assign [x] (.Var id)) code (.Ok shared store)
       (.ok ((Yul.State.Ok shared store).insert x v)) := by
   have hval : (Yul.State.Ok shared store)[id]! = v := getElem!_ok_of_lookup hid
@@ -380,7 +385,7 @@ theorem Exec.assign_var_of_lookup {x : Identifier} {id : Identifier} {v : EvmYul
 variable then has the value zero. -/
 theorem Exec.let_var_of_lookup_none {x : Identifier} {id : Identifier}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
-    (hid : store.lookup id = none) :
+    (hid : store.get? id = none) :
     Exec (.Let [x] (.some (.Var id))) code (.Ok shared store)
       (.ok ((Yul.State.Ok shared store).insert x (EvmYul.UInt256.ofNat 0))) := by
   have hval : (Yul.State.Ok shared store)[id]! = EvmYul.UInt256.ofNat 0 :=
@@ -392,7 +397,7 @@ theorem Exec.let_var_of_lookup_none {x : Identifier} {id : Identifier}
 then has the value zero. -/
 theorem Exec.assign_var_of_lookup_none {x : Identifier} {id : Identifier}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
-    (hid : store.lookup id = none) :
+    (hid : store.get? id = none) :
     Exec (.Assign [x] (.Var id)) code (.Ok shared store)
       (.ok ((Yul.State.Ok shared store).insert x (EvmYul.UInt256.ofNat 0))) := by
   have hval : (Yul.State.Ok shared store)[id]! = EvmYul.UInt256.ofNat 0 :=
@@ -428,10 +433,10 @@ theorem Eval.var {x : Identifier} {code : Option YulContract} {s : Yul.State} :
     Eval (.Var x) code s (.ok (s, s[x]!)) :=
   Eval.of_fuel 1 (Interpreter.eval_var 0 x code s)
 
-/-- Evaluates `.Var x` from `.Ok shared store` using a `store.lookup x = some v` witness. -/
+/-- Evaluates `.Var x` from `.Ok shared store` using a `store.get? x = some v` witness. -/
 theorem Eval.var_of_lookup {x : Identifier} {v : EvmYul.UInt256} {code : Option YulContract}
     {shared : EvmYul.SharedState .Yul} {store : VarStore}
-    (hx : store.lookup x = some v) :
+    (hx : store.get? x = some v) :
     Eval (.Var x) code (.Ok shared store) (.ok (.Ok shared store, v)) := by
   have hval : (Yul.State.Ok shared store)[x]! = v := getElem!_ok_of_lookup hx
   simpa [hval] using (Eval.var (x := x) (code := code) (s := .Ok shared store))
@@ -439,7 +444,7 @@ theorem Eval.var_of_lookup {x : Identifier} {v : EvmYul.UInt256} {code : Option 
 /-- Evaluates `.Var x` from `.Ok shared store` when `store` has no entry for `x`. The variable
 then has the value zero. -/
 theorem Eval.var_of_lookup_none {x : Identifier} {code : Option YulContract}
-    {shared : EvmYul.SharedState .Yul} {store : VarStore} (hx : store.lookup x = none) :
+    {shared : EvmYul.SharedState .Yul} {store : VarStore} (hx : store.get? x = none) :
     Eval (.Var x) code (.Ok shared store) (.ok (.Ok shared store, EvmYul.UInt256.ofNat 0)) := by
   have hval : (Yul.State.Ok shared store)[x]! = EvmYul.UInt256.ofNat 0 :=
     getElem!_ok_of_lookup hx
@@ -527,7 +532,7 @@ theorem Call.of_exec_body_error {contract : YulContract} {fnName : YulFunctionNa
     {f : FunctionDefinition} {args : List EvmYul.UInt256} {shared : EvmYul.SharedState .Yul}
     {store initStore : VarStore} {e : Yul.Exception}
     (hacct : Found shared)
-    (hfn : contract.functions.lookup fnName = some f)
+    (hfn : contract.functions.get? fnName = some f)
     (hinit : (List.zip f.params args).foldr (fun p m => m.insert p.1 p.2)
       (f.rets.foldr (fun r m => m.insert r (EvmYul.UInt256.ofNat 0)) ∅) = initStore)
     (hbody : Exec (.Block f.body) (.some contract) (.Ok shared initStore) (.error e))
@@ -537,7 +542,7 @@ theorem Call.of_exec_body_error {contract : YulContract} {fnName : YulFunctionNa
   obtain ⟨fuel, hbody, hr⟩ := hbody
   refine ⟨fuel + 1, ?_, error_ne_outOfFuel hr⟩
   rw [Yul.call.eq_def]
-  simp only [Std.TreeMap.get?_eq_getElem?, hacc, Option.getD_some, hfn, harity,
+  simp only [hfn, Std.TreeMap.get?_eq_getElem?, hacc, Option.getD_some, harity,
     bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, mkOk_initcall_ok, hinit, hbody]
 
 /-- Lifts a returning `Exec` of `f.body` into a returning `Call` of `fnName`. The equality
@@ -547,7 +552,7 @@ theorem Call.of_exec_body_ok {contract : YulContract} {fnName : YulFunctionName}
     {f : FunctionDefinition} {args : List EvmYul.UInt256} {shared : EvmYul.SharedState .Yul}
     {store initStore : VarStore} {s₂ sOut : Yul.State} {rets : List EvmYul.UInt256}
     (hacct : Found shared)
-    (hfn : contract.functions.lookup fnName = some f)
+    (hfn : contract.functions.get? fnName = some f)
     (hinit : (List.zip f.params args).foldr (fun p m => m.insert p.1 p.2)
       (f.rets.foldr (fun r m => m.insert r (EvmYul.UInt256.ofNat 0)) ∅) = initStore)
     (hbody : Exec (.Block f.body) (.some contract) (.Ok shared initStore) (.ok s₂))
@@ -559,7 +564,7 @@ theorem Call.of_exec_body_ok {contract : YulContract} {fnName : YulFunctionName}
   obtain ⟨fuel, hbody, -⟩ := hbody
   refine ⟨fuel + 1, ?_, by simp⟩
   rw [Yul.call.eq_def]
-  simp only [Std.TreeMap.get?_eq_getElem?, hacc, Option.getD_some, hfn, harity,
+  simp only [hfn, Std.TreeMap.get?_eq_getElem?, hacc, Option.getD_some, harity,
     bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, mkOk_initcall_ok, hinit, hbody,
     Yul.State.overwrite?, hsOut, hrets]
 
@@ -1333,7 +1338,7 @@ private theorem Exec.for_post_error_aux {cond : Expr} {post body : List Stmt}
   obtain ⟨fBody, hbody, hrBody⟩ := hbody
   obtain ⟨fPost, hpost, hr⟩ := hpost
   refine ⟨(max (max fCond fBody) fPost + 2).succ, ?_, hr⟩
-  set F := max (max fCond fBody) fPost
+  let F := max (max fCond fBody) fPost
   have hpost' := Fuel.exec_fuel_mono (by omega : fPost ≤ F) hpost hr
   rw [exec_for_of_eval (Fuel.eval_fuel_mono (by omega : fCond ≤ F) hcond hrCond) hv,
     Fuel.exec_fuel_mono (by omega : fBody ≤ F) hbody hrBody]
@@ -1377,7 +1382,7 @@ private theorem Exec.for_step_aux {cond : Expr} {post body : List Stmt}
   obtain ⟨fPost, hpost, hrPost⟩ := hpost
   obtain ⟨fNext, hnext, hr⟩ := hnext
   refine ⟨(max (max (max fCond fBody) fPost) fNext + 2).succ, ?_, hr⟩
-  set F := max (max (max fCond fBody) fPost) fNext
+  let F := max (max (max fCond fBody) fPost) fNext
   have hpost' := Fuel.exec_fuel_mono (by omega : fPost ≤ F) hpost hrPost
   have hnext' := Fuel.exec_fuel_mono (by omega : fNext ≤ F) hnext hr
   rw [exec_for_of_eval (Fuel.eval_fuel_mono (by omega : fCond ≤ F) hcond hrCond) hv,

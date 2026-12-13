@@ -100,10 +100,10 @@ def overwrite? (s s' : Yul.State) : Yul.State :=
 
 /-- Look up the literal bound to `var` in the varstore, returning `none` if absent or `OutOfFuel`. -/
 def lookup? (var : Identifier) : Yul.State → Option Literal
-  | Ok _ store => store.lookup var
-  | Checkpoint (.Continue _ store) => store.lookup var
-  | Checkpoint (.Break _ store) => store.lookup var
-  | Checkpoint (.Leave _ store) => store.lookup var
+  | Ok _ store => store.get? var
+  | Checkpoint (.Continue _ store) => store.get? var
+  | Checkpoint (.Break _ store) => store.get? var
+  | Checkpoint (.Leave _ store) => store.get? var
   | OutOfFuel => none
 
 /-- Look up the literal bound to `var` in the varstore, defaulting to `0` if absent. -/

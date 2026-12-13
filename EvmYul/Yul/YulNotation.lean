@@ -1,5 +1,6 @@
 import EvmYul.Yul.Ast
 import Lean.Parser
+import Lean.Elab.Term
 import EvmYul.Operations
 
 namespace EvmYul
@@ -37,8 +38,9 @@ def idFn : ParserFn := fun c s => Id.run do
       return s.mkError "yul identifier"
     let s := takeWhileFn idSubsequentChar.contains c (s.next c start)
     let stop := s.pos
-    let name := .str .anonymous (c.extract start stop)
-    if yulKeywords.contains name.lastComponentAsString then
+    let str := c.extract start stop
+    let name := .str .anonymous str
+    if yulKeywords.contains str then
       return s.mkError "yul identifier"
     mkIdResult start none name true c s
 
@@ -129,8 +131,12 @@ partial def translatePrimOp (primOp : PrimOp) : TermElabM Term := do
       pure (family, (instr.drop 1).dropEnd 1 |>.toString)
     YulTag : Name := "EvmYul.OperationType.Yul".toName
 
+private def lastComponentAsString : Name → String
+  | .str _ s => s
+  | _ => ""
+
 partial def translateIdent (idn : TSyntax `ident) : TSyntax `term :=
-  Syntax.mkStrLit idn.getId.lastComponentAsString
+  Syntax.mkStrLit (lastComponentAsString idn.getId)
 
 def parseFunction : String → PrimOp ⊕ Identifier
   | "stop" => .inl .STOP
@@ -220,14 +226,14 @@ def parseFunction : String → PrimOp ⊕ Identifier
 partial def translateExpr (expr : TSyntax `expr) : TermElabM Term :=
   match expr with
     | `(expr| $idn:ident) =>
-      match (TSyntax.getId idn).lastComponentAsString with
+      match lastComponentAsString (TSyntax.getId idn) with
       | "true" => `(Expr.Lit (.ofNat 1))
       | "false" => `(Expr.Lit (.ofNat 0))
       | _ => `(Expr.Var $(translateIdent idn))
     | `(expr| $num:num) => `(Expr.Lit (.ofNat $num))
     | `(expr| $name:ident($args:expr,*)) => do
       let args' ← (args : TSyntaxArray `expr).mapM translateExpr
-      let f' := parseFunction (TSyntax.getId name).lastComponentAsString
+      let f' := parseFunction (lastComponentAsString (TSyntax.getId name))
       match f' with
         | .inl primOp =>
           let primOp ← translatePrimOp primOp
@@ -241,7 +247,7 @@ partial def translateExpr' (expr : TSyntax `expr) : TermElabM Term :=
   match expr with
   | `(expr| $num:num) => `(.ofNat $num)
   | `(expr| $idn:ident) =>
-    match (TSyntax.getId idn).lastComponentAsString with
+    match lastComponentAsString (TSyntax.getId idn) with
     | "true" => `(.ofNat 1)
     | "false" => `(.ofNat 0)
     | _ => translateExpr expr

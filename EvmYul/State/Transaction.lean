@@ -167,7 +167,7 @@ def Transaction.type : Transaction → UInt8
 structure TransactionReceipt where
   type                     : UInt8     /- R_x -/
   statusCode               : Bool      /- R_z -/
-  cumulativeGasUsedInBlock : ℕ         /- R_u -/
+  cumulativeGasUsedInBlock : Nat         /- R_u -/
   bloomFilter              : ByteArray /- R_b -/
   logSeries                : LogSeries /- R_l -/
 deriving BEq, Inhabited, Repr

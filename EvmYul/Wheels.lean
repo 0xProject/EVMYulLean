@@ -1,8 +1,7 @@
 import EvmYul.UInt256
-import Mathlib.Data.Finmap
 
 -- (195)
-def BE : ℕ → ByteArray := List.toByteArray ∘ EvmYul.toBytesBigEndian
+def BE : Nat → ByteArray := List.toByteArray ∘ EvmYul.toBytesBigEndian
 
 namespace EvmYul
 
@@ -74,7 +73,7 @@ instance : Inhabited AccountAddress := ⟨Fin.ofNat _ 0⟩
 
 namespace AccountAddress
 
-def ofNat (n : ℕ) : AccountAddress := Fin.ofNat _ n
+def ofNat (n : Nat) : AccountAddress := Fin.ofNat _ n
 def ofUInt256 (v : UInt256) : AccountAddress := Fin.ofNat _ (v.val % AccountAddress.size)
 instance {n : Nat} : OfNat AccountAddress n := ⟨Fin.ofNat _ n⟩
 
@@ -100,6 +99,11 @@ instance : Inhabited Identifier := inferInstanceAs (Inhabited String)
 instance : DecidableEq Identifier := inferInstanceAs (DecidableEq String)
 instance : Repr Identifier := inferInstanceAs (Repr String)
 instance : Hashable Identifier := inferInstanceAs (Hashable String)
+instance : Ord Identifier := inferInstanceAs (Ord String)
+instance : Std.TransCmp (compare : Identifier → Identifier → Ordering) :=
+  inferInstanceAs (Std.TransCmp (compare : String → String → Ordering))
+instance : Std.LawfulEqCmp (compare : Identifier → Identifier → Ordering) :=
+  inferInstanceAs (Std.LawfulEqCmp (compare : String → String → Ordering))
 
 namespace NaryNotation
 
@@ -108,7 +112,7 @@ scoped syntax "!nary[" ident "^" num "]" : term
 open Lean in
 scoped macro_rules
   | `(!nary[ $idn:ident ^ $nat:num ]) =>
-    let rec go (n : ℕ) : MacroM Term :=
+    let rec go (n : Nat) : MacroM Term :=
       match n with
         | 0     => `($idn)
         | n + 1 => do `($idn → $(←go n))
@@ -162,9 +166,9 @@ partial def Nat.toHex (n : Nat) : String :=
 export EvmYul (hexOfByte toHex)
 
 /-- Add `0`s to make the hex representation valid for `ByteArray.ofBlob` -/
-def padLeft (n : ℕ) (s : String) :=
+def padLeft (n : Nat) (s : String) :=
   let l := s.length
-  if l < n then String.replicate (n - l) '0' ++ s else s
+  if l < n then String.ofList (List.replicate (n - l) '0') ++ s else s
 
 /--
 TODO - Well this is ever so slightly unfortunate.
@@ -223,22 +227,27 @@ def getBlob? (s : String) : Except String Blob :=
 
 def getBlob! (s : String) : Blob := getBlob? s |>.toOption.get!
 
+private def toHexPairs : List Char → List (List Char)
+  | [] => []
+  | [a] => [[a]]
+  | a :: b :: rest => [a, b] :: toHexPairs rest
+
 def ByteArray.ofBlob (self : Blob) : Except String ByteArray := do
-  let chunks ← self.toList.toChunks 2 |>.mapM ofHex?
+  let chunks ← toHexPairs self.toList |>.mapM ofHex?
   pure ⟨chunks.toArray⟩
 
 /-- Reads `size` bytes from `start`, zero-padding on the right. Departure from upstream: slices via
 `List.drop`/`List.take` so the kernel can unfold it, and pads with `Array.replicate` instead of
 `ffi.ByteArray.zeroes`, whose `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can
 be `2³²`); see `ByteArray.write`. -/
-def ByteArray.readBytes (source : ByteArray) (start size : ℕ) : ByteArray :=
+def ByteArray.readBytes (source : ByteArray) (start size : Nat) : ByteArray :=
   let read :=
     ⟨⟨source.data.toList.drop start |>.take size⟩⟩
   read ++ ⟨Array.replicate (size - read.size) 0⟩
 
 /-- Reads up to `len` bytes from `addr` without padding. Departure from upstream: clamps to
 `source.size - addr` and slices via `List` operations; see `ByteArray.write`. -/
-def ByteArray.readWithoutPadding (source : ByteArray) (addr len : ℕ) : ByteArray :=
+def ByteArray.readWithoutPadding (source : ByteArray) (addr len : Nat) : ByteArray :=
   if addr ≥ source.size then .empty else
     let len := min len (source.size - addr)
     ⟨⟨source.data.toList.drop addr |>.take len⟩⟩
@@ -249,7 +258,7 @@ private def inf := 2^66
 Departure from upstream: pads with `Array.replicate` instead of `ffi.ByteArray.zeroes`, whose
 `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can be `2³²`); see
 `ByteArray.write`. -/
-def ByteArray.readWithPadding (source : ByteArray) (addr len : ℕ) : ByteArray :=
+def ByteArray.readWithPadding (source : ByteArray) (addr len : Nat) : ByteArray :=
   if len ≥ 2^64 then
     panic! s!"ByteArray.readWithPadding: can not handle byte arrays of length {len}"
   else
@@ -262,7 +271,7 @@ inductive 𝕋 where
   deriving Repr, BEq
 
 
-def lengthRLP (rlp : ByteArray) : Option ℕ :=
+def lengthRLP (rlp : ByteArray) : Option Nat :=
   let len := rlp.size
   if len = 0 then
     none
@@ -401,9 +410,9 @@ performs several `List` traversals over `source`, `dest`, and materialized paddi
 proportional to `source.size + dest.size + destAddr + len`. -/
 def ByteArray.write
   (source : ByteArray)
-  (sourceAddr : ℕ)
+  (sourceAddr : Nat)
   (dest : ByteArray)
-  (destAddr len : ℕ)
+  (destAddr len : Nat)
   : ByteArray
 :=
   if len = 0 then dest else
@@ -425,7 +434,7 @@ def fromBlob! (blob : Blob) : UInt256 := fromBlob? blob |>.toOption.get!
 
 end UInt256
 
-def Nat.fromBlob? (blob : Blob) : Except String ℕ :=
+def Nat.fromBlob? (blob : Blob) : Except String Nat :=
   ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
     (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
 

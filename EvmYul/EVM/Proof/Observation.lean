@@ -38,7 +38,7 @@ once per opcode. -/
 
 /-- The post-state of an instruction that pops two words and rewrites only the
 machine state: `MSTORE`, `MSTORE8`, `RETURN`, `REVERT`. -/
-def afterMachineOp (gasCost : ℕ) (pre : State)
+def afterMachineOp (gasCost : Nat) (pre : State)
     (op : MachineState → UInt256 → UInt256 → MachineState) (μ₀ μ₁ : UInt256)
     (rest : Stack UInt256) : State :=
   State.replaceStackAndIncrPC
@@ -47,14 +47,14 @@ def afterMachineOp (gasCost : ℕ) (pre : State)
 
 /-- The post-state of an instruction that pops two words and rewrites only the
 shared state: `SSTORE`. -/
-def afterStateOp (gasCost : ℕ) (pre : State)
+def afterStateOp (gasCost : Nat) (pre : State)
     (op : EvmYul.State .EVM → UInt256 → UInt256 → EvmYul.State .EVM) (μ₀ μ₁ : UInt256)
     (rest : Stack UInt256) : State :=
   State.replaceStackAndIncrPC
     { stepPre gasCost pre with toState := op (stepPre gasCost pre).toState μ₀ μ₁ } rest
 
 /-- The post-state of `LOGₙ`, which pops the memory range plus `n` topics. -/
-def afterLogOp (gasCost : ℕ) (pre : State) (t : Array UInt256) (μ₀ μ₁ : UInt256)
+def afterLogOp (gasCost : Nat) (pre : State) (t : Array UInt256) (μ₀ μ₁ : UInt256)
     (rest : Stack UInt256) : State :=
   State.replaceStackAndIncrPC
     { stepPre gasCost pre with
@@ -67,78 +67,80 @@ hypothesis form is the one a caller wants, but it is *derived*: the underlying
 `rfl` needs the stack as a literal, which `hstack` supplies by rewriting `pre`
 into `{ pre with stack := … }` first. -/
 
-theorem step_MSTORE {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_MSTORE {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.MSTORE, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.mstore μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_MSTORE8 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_MSTORE8 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.MSTORE8, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.mstore8 μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_RETURN {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_RETURN {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.RETURN, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.evmReturn μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_REVERT {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_REVERT {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.REVERT, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.evmRevert μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_SSTORE {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_SSTORE {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.SSTORE, arg)) pre
       = .ok (afterStateOp gasCost pre EvmYul.State.sstore μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG0 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG0 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG0, arg)) pre
       = .ok (afterLogOp gasCost pre #[] μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG1 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG1 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG1, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂] μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG2 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG2 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ μ₃ : UInt256} {rest : Stack UInt256}
     (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: μ₃ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG2, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂, μ₃] μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG3 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG3 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ μ₃ μ₄ : UInt256} {rest : Stack UInt256}
     (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG3, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂, μ₃, μ₄] μ₀ μ₁ rest) := by
-  conv_lhs =>
+  conv =>
+    lhs
     rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG4 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG4 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ μ₃ μ₄ μ₅ : UInt256} {rest : Stack UInt256}
     (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: μ₅ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG4, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂, μ₃, μ₄, μ₅] μ₀ μ₁ rest) := by
-  conv_lhs =>
+  conv =>
+    lhs
     rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: μ₅ :: rest } by rw [← hstack]]
   rfl
 
@@ -150,7 +152,7 @@ let a correspondence proof skip such an instruction on the state side. -/
 
 section MachineOpFrame
 
-variable {gasCost : ℕ} {pre : State} {op : MachineState → UInt256 → UInt256 → MachineState}
+variable {gasCost : Nat} {pre : State} {op : MachineState → UInt256 → UInt256 → MachineState}
   {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 /-- **Unrelated accounts.** No machine-state instruction touches any account. -/
@@ -188,7 +190,7 @@ a halt. -/
 
 section MemoryFrame
 
-variable {gasCost : ℕ} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
+variable {gasCost : Nat} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 @[simp] theorem afterMachineOp_mstore_memory :
     (afterMachineOp gasCost pre MachineState.mstore μ₀ μ₁ rest).memory
@@ -223,7 +225,7 @@ They differ only in how `X` reads that slice back out, which is the next section
 
 section ReturnFrame
 
-variable {gasCost : ℕ} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
+variable {gasCost : Nat} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 /-- `RETURN` publishes exactly the requested memory slice. -/
 @[simp] theorem afterMachineOp_evmReturn_H_return :
@@ -256,7 +258,7 @@ published halting data are all untouched. -/
 
 section StateOpFrame
 
-variable {gasCost : ℕ} {pre : State}
+variable {gasCost : Nat} {pre : State}
   {op : EvmYul.State .EVM → UInt256 → UInt256 → EvmYul.State .EVM}
   {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
@@ -319,7 +321,7 @@ account does. -/
 
 section LogFrame
 
-variable {gasCost : ℕ} {pre : State} {t : Array UInt256} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
+variable {gasCost : Nat} {pre : State} {t : Array UInt256} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 /-- **Logs.** `LOGₙ` appends exactly one entry, and it is this one. -/
 @[simp] theorem afterLogOp_logSeries :
@@ -391,7 +393,7 @@ The step equations and `H` above compose with the decomposition theorems of
 pre-state's memory rather than an existential. -/
 
 /-- A `RETURN` that `Z` accepts ends `X` with the memory slice it names. -/
-theorem X_RETURN {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem X_RETURN {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.RETURN, arg))
     (hZ : Z validJumps .RETURN pre = .ok (mid, gasCost))
@@ -403,7 +405,7 @@ theorem X_RETURN {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : St
 
 /-- A `REVERT` that `Z` accepts ends `X` with the same slice, reported as a
 revert carrying the gas left after the instruction was paid for. -/
-theorem X_REVERT {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem X_REVERT {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.REVERT, arg))
     (hZ : Z validJumps .REVERT pre = .ok (mid, gasCost))
@@ -416,7 +418,7 @@ theorem X_REVERT {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : St
 
 /-- `SSTORE`, `MSTORE`, `MSTORE8` and `LOGₙ` do not halt, so each is one
 non-halting iteration of `X` and the run continues at one less fuel. -/
-theorem xStepAt_SSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_SSTORE {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.SSTORE, arg))
     (hZ : Z validJumps .SSTORE pre = .ok (mid, gasCost))
@@ -428,7 +430,7 @@ theorem xStepAt_SSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mi
   · rw [hdec]; exact step_SSTORE hstack
   · rw [hdec]; simp
 
-theorem xStepAt_MSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_MSTORE {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.MSTORE, arg))
     (hZ : Z validJumps .MSTORE pre = .ok (mid, gasCost))
@@ -440,7 +442,7 @@ theorem xStepAt_MSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mi
   · rw [hdec]; exact step_MSTORE hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG0 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG0 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG0, arg))
     (hZ : Z validJumps .LOG0 pre = .ok (mid, gasCost))
@@ -451,7 +453,7 @@ theorem xStepAt_LOG0 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG0 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_MSTORE8 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_MSTORE8 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.MSTORE8, arg))
     (hZ : Z validJumps .MSTORE8 pre = .ok (mid, gasCost))
@@ -463,7 +465,7 @@ theorem xStepAt_MSTORE8 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre m
   · rw [hdec]; exact step_MSTORE8 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG1 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG1 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG1, arg))
     (hZ : Z validJumps .LOG1 pre = .ok (mid, gasCost))
@@ -474,7 +476,7 @@ theorem xStepAt_LOG1 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG1 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG2 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG2 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ μ₃ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG2, arg))
     (hZ : Z validJumps .LOG2 pre = .ok (mid, gasCost))
@@ -485,7 +487,7 @@ theorem xStepAt_LOG2 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG2 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG3 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG3 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ μ₃ μ₄ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG3, arg))
     (hZ : Z validJumps .LOG3 pre = .ok (mid, gasCost))
@@ -497,7 +499,7 @@ theorem xStepAt_LOG3 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG3 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG4 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG4 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ μ₃ μ₄ μ₅ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG4, arg))
     (hZ : Z validJumps .LOG4 pre = .ok (mid, gasCost))

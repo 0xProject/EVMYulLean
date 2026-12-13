@@ -40,7 +40,7 @@ def blobComputeTrieRoot (ws : Array (String × String)) : String :=
         -- ++ (ws.map (λ (i, w) ↦ #[i, w])).join
   }
 
-def Withdrawal.toBlobs (w : ℕ × ByteArray) : Option (String × String) := do
+def Withdrawal.toBlobs (w : Nat × ByteArray) : Option (String × String) := do
   let rlpᵢ ← RLP (.𝔹 (BE w.1))
   let rlp ← w.2
   pure (EvmYul.toHex rlpᵢ, EvmYul.toHex rlp)
@@ -91,7 +91,7 @@ def stateTrieRoot (σ : PersistentAccountMap .EVM) : Option ByteArray :=
     let b₂ := EvmYul.toHex entry.2
     (b₁, b₂)
 
-def Transaction.toBlobs (t : ℕ × ByteArray) : Option (String × String) := do
+def Transaction.toBlobs (t : Nat × ByteArray) : Option (String × String) := do
   let rlpᵢ ← RLP (.𝔹 (BE t.1))
   let rlp := t.2
   pure (EvmYul.toHex rlpᵢ, EvmYul.toHex rlp)
@@ -101,7 +101,7 @@ def Transaction.computeTrieRoot (ts : Array ByteArray) : Option ByteArray := do
     | none => .none
     | some ws => (ByteArray.ofBlob (blobComputeTrieRoot ws)).toOption
 
-def TransactionReceipt.toBlobs (w : ℕ × ByteArray) : Option (String × String) := do
+def TransactionReceipt.toBlobs (w : Nat × ByteArray) : Option (String × String) := do
   let rlpᵢ ← RLP (.𝔹 (BE w.1))
   let rlp ← w.2
   pure (EvmYul.toHex rlpᵢ, EvmYul.toHex rlp)

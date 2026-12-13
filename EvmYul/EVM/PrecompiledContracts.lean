@@ -26,7 +26,7 @@ def Ξ_ECREC
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ := 3000
+  let gᵣ : Nat := 3000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -36,9 +36,9 @@ def Ξ_ECREC
     let v := d.readBytes 32 32
     let r := d.readBytes 64 32
     let s := d.readBytes 96 32
-    let v' : ℕ := fromByteArrayBigEndian v
-    let r' : ℕ := fromByteArrayBigEndian r
-    let s' : ℕ := fromByteArrayBigEndian s
+    let v' : Nat := fromByteArrayBigEndian v
+    let r' : Nat := fromByteArrayBigEndian r
+    let s' : Nat := fromByteArrayBigEndian s
     let o : ByteArray :=
       if v' < 27 || 28 < v' || r' = 0 || r' >= secp256k1n || s' = 0 || s' >= secp256k1n then
         .empty
@@ -58,7 +58,7 @@ def Ξ_SHA256
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ :=
+  let gᵣ : Nat :=
     let l := I.calldata.size
     let ceil := ( l + 31 ) / 32
     60 + 12 * ceil
@@ -80,7 +80,7 @@ def Ξ_RIP160
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ :=
+  let gᵣ : Nat :=
     let l := I.calldata.size
     let ceil := ( l + 31 ) / 32
     600 + 120 * ceil
@@ -102,7 +102,7 @@ def Ξ_ID
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ :=
+  let gᵣ : Nat :=
     let l := I.calldata.size
     let ceil := ( l + 31 ) / 32
     15 + 3 * ceil
@@ -119,7 +119,7 @@ abbrev expModAux := PurePrecompiles.expModAux
 
 abbrev expMod := PurePrecompiles.expMod
 
-def Ξ_EXPMOD_gasRequired (data : ByteArray) (isOsaka : Bool := false) : ℕ :=
+def Ξ_EXPMOD_gasRequired (data : ByteArray) (isOsaka : Bool := false) : Nat :=
   PurePrecompiles.expModGasCost data isOsaka
 
 def Ξ_EXPMOD
@@ -151,7 +151,7 @@ def Ξ_BN_ADD
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ := 150
+  let gᵣ : Nat := 150
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -172,7 +172,7 @@ def Ξ_BN_MUL
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ := 6000
+  let gᵣ : Nat := 6000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -195,7 +195,7 @@ def Ξ_SNARKV
 :=
   let d := I.calldata
   let k := d.size / 192
-  let gᵣ : ℕ := 34000 * k + 45000
+  let gᵣ : Nat := 34000 * k + 45000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -214,7 +214,7 @@ def Ξ_BLAKE2_F
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
   let d := I.calldata
-  let gᵣ : ℕ := fromByteArrayBigEndian (d.extract 0 4)
+  let gᵣ : Nat := fromByteArrayBigEndian (d.extract 0 4)
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -233,7 +233,7 @@ def Ξ_PointEval
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
   let d := I.calldata
-  let gᵣ : ℕ := 50000
+  let gᵣ : Nat := 50000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)

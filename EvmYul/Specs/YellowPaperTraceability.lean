@@ -8,27 +8,27 @@ namespace Specs
 open EvmYul.EVM GasConstants
 
 /-- EIP-3860 maximum initcode size in bytes (`2 * MAX_CODE_SIZE = 49152`). -/
-def maxInitcodeSize : ℕ := 49152
+def maxInitcodeSize : Nat := 49152
 
 /-- EIP-7623 calldata token count: `zeroBytes + 4 * nonZeroBytes`. -/
-def eip7623TokensInCalldata (zeroBytes nonZeroBytes : ℕ) : ℕ :=
+def eip7623TokensInCalldata (zeroBytes nonZeroBytes : Nat) : Nat :=
   zeroBytes + 4 * nonZeroBytes
 
 /-- EIP-7623 Prague/Osaka calldata floor gas: `Gtransaction + 10 * tokens`. -/
-def eip7623FloorGas (zeroBytes nonZeroBytes : ℕ) : ℕ :=
+def eip7623FloorGas (zeroBytes nonZeroBytes : Nat) : Nat :=
   Gtransaction + 10 * eip7623TokensInCalldata zeroBytes nonZeroBytes
 
 /-- Pre-Prague intrinsic calldata + base tx gas (no access list, non-create). -/
-def standardCalldataTxGas (zeroBytes nonZeroBytes : ℕ) : ℕ :=
+def standardCalldataTxGas (zeroBytes nonZeroBytes : Nat) : Nat :=
   Gtransaction + Gtxdatazero * zeroBytes + Gtxdatanonzero * nonZeroBytes
 
 /-- Prague/Osaka intrinsic calldata + base tx gas with EIP-7623 floor. -/
-def pragueCalldataTxGas (zeroBytes nonZeroBytes : ℕ) : ℕ :=
+def pragueCalldataTxGas (zeroBytes nonZeroBytes : Nat) : Nat :=
   max (standardCalldataTxGas zeroBytes nonZeroBytes) (eip7623FloorGas zeroBytes nonZeroBytes)
 
 /-- Yellow Paper equation traceability registry linking equation numbers to `EvmYul` symbols. -/
 structure YellowPaperEquation where
-  equationNumber : ℕ
+  equationNumber : Nat
   sectionRef : String
   leanSymbol : String
   deriving DecidableEq, Repr, BEq, Inhabited
@@ -57,12 +57,12 @@ theorem yp_eq_328_memory_monotone {a b : UInt256} (h : a.toNat ≤ b.toNat) :
   omega
 
 /-- Yellow Paper Eq. (331): For `n < 64`, the 1/64th deduction rounds down to 0 so `L(n) = n`. -/
-theorem yp_eq_331_cap_eq_self_of_lt_64 {n : ℕ} (h : n < 64) : L n = n := by
+theorem yp_eq_331_cap_eq_self_of_lt_64 {n : Nat} (h : n < 64) : L n = n := by
   unfold L
   omega
 
 /-- Yellow Paper Eq. (65) / EIP-3860: Initcode word gas `R(x)` for `x ≤ 49152` is bounded by `3072`. -/
-theorem yp_eq_65_initcode_word_bound {x : ℕ} (h : x ≤ maxInitcodeSize) :
+theorem yp_eq_65_initcode_word_bound {x : Nat} (h : x ≤ maxInitcodeSize) :
     R x ≤ 3072 := by
   unfold R Ginitcodeword maxInitcodeSize at *
   omega
@@ -73,14 +73,14 @@ theorem yp_eq_65_initcode_word_bound_tight :
   decide
 
 /-- EIP-7623 (Prague/Osaka): Prague calldata tx gas is always at least the pre-Prague standard gas. -/
-theorem eip7623_prague_ge_cancun (zeroBytes nonZeroBytes : ℕ) :
+theorem eip7623_prague_ge_cancun (zeroBytes nonZeroBytes : Nat) :
     standardCalldataTxGas zeroBytes nonZeroBytes ≤ pragueCalldataTxGas zeroBytes nonZeroBytes := by
   unfold pragueCalldataTxGas
   exact Nat.le_max_left _ _
 
 /-- EIP-7623 (Prague/Osaka): For zero-byte calldata (`nonZeroBytes = 0`, `0 < zeroBytes`),
     the EIP-7623 floor (`10` gas/byte) strictly dominates standard calldata gas (`4` gas/byte). -/
-theorem eip7623_prague_floor_dominates_zero_heavy {zeroBytes : ℕ} (h : 0 < zeroBytes) :
+theorem eip7623_prague_floor_dominates_zero_heavy {zeroBytes : Nat} (h : 0 < zeroBytes) :
     standardCalldataTxGas zeroBytes 0 < pragueCalldataTxGas zeroBytes 0 := by
   unfold pragueCalldataTxGas standardCalldataTxGas eip7623FloorGas eip7623TokensInCalldata
   unfold Gtransaction Gtxdatazero Gtxdatanonzero
