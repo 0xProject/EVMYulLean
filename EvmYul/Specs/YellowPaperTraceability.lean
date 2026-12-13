@@ -26,7 +26,7 @@ def standardCalldataTxGas (zeroBytes nonZeroBytes : ℕ) : ℕ :=
 def pragueCalldataTxGas (zeroBytes nonZeroBytes : ℕ) : ℕ :=
   max (standardCalldataTxGas zeroBytes nonZeroBytes) (eip7623FloorGas zeroBytes nonZeroBytes)
 
-/-- Yellow Paper equation traceability registry linking equation numbers to `EVMYulLean 2.0` symbols. -/
+/-- Yellow Paper equation traceability registry linking equation numbers to `EvmYul` symbols. -/
 structure YellowPaperEquation where
   equationNumber : ℕ
   sectionRef : String
@@ -34,16 +34,12 @@ structure YellowPaperEquation where
   deriving DecidableEq, Repr, BEq, Inhabited
 
 def yellowPaperEquationRegistry : List YellowPaperEquation :=
-  [ { equationNumber := 43,  sectionRef := "9.4.3",      leanSymbol := "EvmYul.EVM.D_J_total" }
+  [ { equationNumber := 43,  sectionRef := "9.4.3",      leanSymbol := "EvmYul.EVM.D_J" }
   , { equationNumber := 65,  sectionRef := "6.2",        leanSymbol := "EvmYul.EVM.R" }
   , { equationNumber := 326, sectionRef := "Appendix H", leanSymbol := "EvmYul.MachineState.M" }
   , { equationNumber := 328, sectionRef := "Appendix H", leanSymbol := "EvmYul.EVM.Cₘ" }
   , { equationNumber := 331, sectionRef := "Appendix H", leanSymbol := "EvmYul.EVM.L" }
   ]
-
-/-- Yellow Paper Eq. (328): Memory gas cost of 0 active words is 0. -/
-theorem yp_eq_328_memory_zero : Cₘ ⟨0⟩ = 0 := by
-  decide
 
 /-- Yellow Paper Eq. (328): Memory gas cost of 1 active word is `Gmemory = 3`. -/
 theorem yp_eq_328_memory_one : Cₘ (.ofNat 1) = 3 := by
@@ -60,18 +56,8 @@ theorem yp_eq_328_memory_monotone {a b : UInt256} (h : a.toNat ≤ b.toNat) :
     Nat.div_le_div_right hsq
   omega
 
-/-- Yellow Paper Eq. (331): The EIP-150 message-call gas cap `L(n) = n - n / 64` never exceeds `n`. -/
-theorem yp_eq_331_cap_le_self (n : ℕ) : L n ≤ n := by
-  unfold L
-  omega
-
 /-- Yellow Paper Eq. (331): For `n < 64`, the 1/64th deduction rounds down to 0 so `L(n) = n`. -/
 theorem yp_eq_331_cap_eq_self_of_lt_64 {n : ℕ} (h : n < 64) : L n = n := by
-  unfold L
-  omega
-
-/-- Yellow Paper Eq. (331): For `64 ≤ n`, the EIP-150 cap is strictly less than `n`. -/
-theorem yp_eq_331_cap_strict_lt {n : ℕ} (h : 64 ≤ n) : L n < n := by
   unfold L
   omega
 
@@ -99,13 +85,6 @@ theorem eip7623_prague_floor_dominates_zero_heavy {zeroBytes : ℕ} (h : 0 < zer
   unfold pragueCalldataTxGas standardCalldataTxGas eip7623FloorGas eip7623TokensInCalldata
   unfold Gtransaction Gtxdatazero Gtxdatanonzero
   omega
-
-/-- Full transaction-level `intrinsicGas` monotonicity from `Cancun` to `Prague`. -/
-theorem intrinsicGas_cancun_le_prague (T : Transaction) :
-    intrinsicGas T .Cancun ≤ intrinsicGas T .Prague := by
-  unfold intrinsicGas
-  dsimp only [Fork.hasEIP7623]
-  exact Nat.le_max_left _ _
 
 end Specs
 

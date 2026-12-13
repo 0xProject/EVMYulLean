@@ -4,10 +4,10 @@ namespace EvmYul.EVM
 
 theorem L_le_self (n : ℕ) : L n ≤ n := Nat.sub_le _ _
 
-/-- The requested positive-input strict bound is false already at one. -/
+/-- At input `1`, the EIP-150 63/64 gas cap `L` evaluates to `1`. -/
 theorem L_one_eq_one : L 1 = 1 := by decide
 
-/-- Item 2 of the requested specification is refuted by the positive input one. -/
+/-- The EIP-150 63/64 gas cap `L n` is not strictly less than `n` for every positive `n` (`n = 1` is a counterexample). -/
 theorem not_L_lt_self_of_pos : ¬ (∀ n : ℕ, 0 < n → L n < n) := by
   intro h
   have h1 := h 1 (by decide)

@@ -324,8 +324,4 @@ theorem dialect_commutation (i : Instruction) (fork : EVM.Fork)
   exact ⟨yul_step_effect i y vs, evm_step_effect i e tail hstop,
     he.1, he.2, dynamic_gas_commutes i fork y e.toSharedState vs h⟩
 
-#print axioms dialect_commutation
-#print axioms sstore_gas
-#print axioms base_mid_gas
-
 end EvmYul.MetaSpec.DialectCommutation

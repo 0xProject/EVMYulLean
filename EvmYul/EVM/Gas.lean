@@ -81,7 +81,7 @@ section Gas
 
 open GasConstants InstructionGasGroups
 
-/-- Ethereum execution-layer hard forks supported by the `EVMYulLean 2.0` gas and semantics model. -/
+/-- Ethereum execution-layer hard forks supported by the gas and semantics model. -/
 inductive Fork where
   | Frontier
   | Homestead

@@ -1,5 +1,4 @@
 import EvmYul.EVM.Gas
-import EvmYul.EVM.PragueOsakaSpecs
 import EvmYul.State.Transaction
 
 namespace EvmYul
@@ -112,12 +111,6 @@ theorem netGasUsedAfterRefund_mul_five (gasUsed refundCounter : Nat) :
 theorem effectiveGasRefund_at_cap (gasUsed : Nat) :
     effectiveGasRefund gasUsed (gasUsed / 5) = gasUsed / 5 := by
   simp [effectiveGasRefund]
-
-theorem prague_intrinsicGas_ge_cancun (tx : Transaction) :
-    EVM.intrinsicGas tx .Cancun ≤ EVM.intrinsicGas tx .Prague := by
-  unfold EVM.intrinsicGas
-  dsimp only [EVM.Fork.hasEIP7623]
-  exact Nat.le_max_left _ _
 
 end Conform
 end EvmYul

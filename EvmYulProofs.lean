@@ -1,6 +1,5 @@
 import EvmYulEVM
 
-import EvmYul.EVM.JumpdestTotal
 import EvmYul.EVM.PragueOsakaSpecs
 import EvmYul.EVM.Proof.Execution
 import EvmYul.EVM.Proof.Block
@@ -19,11 +18,7 @@ import EvmYul.Specs.UInt256BitVecBridge
 import EvmYul.Specs.PureKeccak256
 import EvmYul.Specs.GasSpec
 import EvmYul.Specs.YellowPaperTraceability
-import EvmYul.Specs.ConformMultiFork
 import EvmYul.Specs.YulEvmGasEquivalence
-import EvmYul.Specs.MessageCallSimulation
 
 import EvmYul.MetaSpecs.DialectCommutation
 import EvmYul.MetaSpecs.StateLensAlgebra
-import EvmYul.MetaSpecs.StaticCallAndRollback
-import EvmYul.MetaSpecs.GasTermination

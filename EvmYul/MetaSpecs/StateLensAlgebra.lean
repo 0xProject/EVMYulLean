@@ -132,13 +132,6 @@ def evmSubstateLens : StateLens EVM.State Unit Substate where
   get s := (sharedSubstateLens .EVM).get s.toSharedState
   set s u A := { s with toSharedState := (sharedSubstateLens .EVM).set s.toSharedState u A }
 
-/-! Machine-state memory cell, keyed by byte address. -/
-
-def memoryLens : StateLens MachineState UInt256 UInt8 where
-  get μ addr := μ.memory.data.getD addr.toNat 0
-  set μ addr b :=
-    { μ with memory := μ.memory.set! addr.toNat b }
-
 private theorem lookupStorage_updateStorage_same (τ : OperationType) (acc : Account τ) (k v : UInt256) :
     (acc.updateStorage k v).lookupStorage k = v := by
   unfold Account.updateStorage Account.lookupStorage

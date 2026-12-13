@@ -1,7 +1,7 @@
 import EvmYul.EVM.State
 import EvmYul.EVM.Semantics
 import EvmYul.EVM.Gas
-import EvmYul.Specs.ConformMultiFork
+import Conform.MultiFork
 import EvmYul.Wheels
 
 import EvmYul.State.TransactionOps

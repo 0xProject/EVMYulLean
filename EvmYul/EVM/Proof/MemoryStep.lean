@@ -197,9 +197,9 @@ theorem H_return_step_RETURN_of_read (gasCost : ℕ) (pre : State) (s : Stack UI
 
 /-! ## The canonical residual
 
-`MSTORE` immediately followed by `RETURN` of the same span. This is the shape an
-`EndpointAgrees`-style correspondence proof is left with once the `CfgState` side
-— which has no memory at all — has been discharged. -/
+`MSTORE` immediately followed by `RETURN` of the same span. A correspondence
+proof that has already discharged the pure value and control-flow obligations
+reduces to this residual shape. -/
 
 /-- **`MSTORE` then `RETURN`, as two real opcode steps.** The bytes the fragment
 returns are the word that was stored. Only `hstart` is assumed about memory, and

@@ -663,9 +663,9 @@ theorem H_return_evmReturn_mstore_of_le (μ : MachineState) (spos sval s : UInt2
 
 /-- **The canonical fragment, hypothesis-free.** `MSTORE(0, v)` then
 `RETURN(0, 32)` returns `v`, for *any* starting machine state — in particular for
-a fresh frame, where `memory.size = 0`. This is the residual shape an
-`EndpointAgrees`-style correspondence proof is left with once the `CfgState` side
-has been discharged, and it needs nothing about memory going in. -/
+a fresh frame, where `memory.size = 0`. A correspondence proof that has already
+discharged the pure value and control-flow obligations reduces to this residual
+shape, and it needs nothing about memory going in. -/
 theorem H_return_evmReturn_mstore_zero (μ : MachineState) (sval s : UInt256)
     (hs : s.toNat = 32) :
     ((μ.mstore ⟨0⟩ sval).evmReturn ⟨0⟩ s).H_return = sval.toByteArray :=
