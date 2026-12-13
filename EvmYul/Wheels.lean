@@ -412,3 +412,29 @@ def ByteArray.write
     let destBytes := dest.data.toList
     let pre := destBytes ++ List.replicate (destAddr - destBytes.length) 0
     ⟨⟨pre.take destAddr ++ writeBytes ++ destBytes.drop (destAddr + len)⟩⟩
+
+namespace EvmYul
+
+namespace UInt256
+
+def fromBlob? (blob : Blob) : Except String UInt256 :=
+  .ofNat <$> ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
+    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
+
+def fromBlob! (blob : Blob) : UInt256 := fromBlob? blob |>.toOption.get!
+
+end UInt256
+
+def Nat.fromBlob? (blob : Blob) : Except String ℕ :=
+  ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
+    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
+
+namespace AccountAddress
+
+def fromBlob? (s : Blob) : Except String AccountAddress := (Fin.ofNat _ ·.toNat) <$> UInt256.fromBlob? s
+
+def fromBlob! (blob : Blob) : AccountAddress := fromBlob? blob |>.toOption.get!
+
+end AccountAddress
+
+end EvmYul

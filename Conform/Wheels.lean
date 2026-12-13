@@ -45,45 +45,11 @@ end Lean.Json
 
 namespace EvmYul
 
-namespace Conform
-
-end Conform
-
-section WithConform
-
-open Conform
-
-namespace UInt256
-
-def fromBlob? (blob : Blob) : Except String UInt256 :=
-  .ofNat <$> ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
-    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
-
-def fromBlob! (blob : Blob) : UInt256 := fromBlob? blob |>.toOption.get!
-
-end UInt256
-
-def Nat.fromBlob? (blob : Blob) : Except String ℕ :=
-  ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
-    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
-
-namespace AccountAddress
-
-def fromBlob? (s : Blob) : Except String AccountAddress := (Fin.ofNat _ ·.toNat) <$> UInt256.fromBlob? s
-
-def fromBlob! (blob : Blob) : AccountAddress := fromBlob? blob |>.toOption.get!
-
-end AccountAddress
-
-end WithConform
-
 namespace DebuggingAndProfiling
 
 section
 
-set_option autoImplicit true
-
-unsafe def report [Inhabited β] (s : String) (f : α → β) (a : α) : β :=
+unsafe def report {α β : Type} [Inhabited β] (s : String) (f : α → β) (a : α) : β :=
   dbg_trace s!"BEGIN: {s}"
   let res := timeit s!"The function '{s}' took:" <| pure (f a)
   dbg_trace s!"END: {s}"

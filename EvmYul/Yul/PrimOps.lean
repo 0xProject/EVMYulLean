@@ -13,8 +13,6 @@ namespace Yul
 
 open Lean Parser
 
-set_option autoImplicit true
-
 def Transformer := Yul.State → List Literal → Except Yul.Exception (Yul.State × Option Literal)
 
 def execUnOp (f : Primop.Unary) : Transformer

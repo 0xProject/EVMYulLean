@@ -1,5 +1,3 @@
-import Mathlib.Data.List.Intervals
-
 import EvmYul.UInt256
 import EvmYul.EVM.State
 import EvmYul.State.AccountOps

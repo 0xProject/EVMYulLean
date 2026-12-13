@@ -6,12 +6,10 @@ import EvmYul.Maps.StorageMap
 
 import EvmYul.State.Account
 import EvmYul.State.AccountOps
-import EvmYul.SpongeHash.Keccak256
 
 /-!
-Account maps keyed by `AccountAddress` using `Std.TreeMap`, together with balance transfer,
-execution target resolution (including EIP-7702 single-hop delegation), and state trie root
-helpers.
+Account maps keyed by `AccountAddress` using `Std.TreeMap`, together with balance transfer and
+execution target resolution (including EIP-7702 single-hop delegation).
 -/
 
 namespace EvmYul
@@ -79,34 +77,6 @@ def effectiveToExecute (σ : AccountMap .EVM) (target : AccountAddress)
       | none => toExecute .EVM σ target
     else
       toExecute .EVM σ target
-
-def L_S (σ : PersistentAccountMap .EVM) : Array (ByteArray × ByteArray) :=
-  σ.foldl
-    (λ arr (addr : AccountAddress) acc ↦
-      arr.push (p addr acc)
-    )
-    .empty
- where
-  p (addr : AccountAddress) (acc : PersistentAccountState .EVM) : ByteArray × ByteArray :=
-    (EvmYul.SpongeHash.Keccak256.keccak256 addr.toByteArray, rlp acc)
-  rlp (acc : PersistentAccountState .EVM) :=
-    Option.get! <|
-      RLP <|
-        .𝕃
-          [ .𝔹 (BE acc.nonce.toNat)
-          , .𝔹 (BE acc.balance.toNat)
-          , .𝔹 <| (computeTrieRoot acc.storage).getD .empty
-          , .𝔹 acc.codeHash.toByteArray
-          ]
-
-def stateTrieRoot (σ : PersistentAccountMap .EVM) : Option ByteArray :=
-  let a := Array.map toBlobPair (L_S σ)
-  (ByteArray.ofBlob (blobComputeTrieRoot a)).toOption
- where
-  toBlobPair entry : String × String :=
-    let b₁ := EvmYul.toHex entry.1
-    let b₂ := EvmYul.toHex entry.2
-    (b₁, b₂)
 
 end RemoveLater
 

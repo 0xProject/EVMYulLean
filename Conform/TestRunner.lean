@@ -6,6 +6,8 @@ import EvmYul.Wheels
 
 import EvmYul.State.TransactionOps
 import EvmYul.State.Withdrawal
+import EvmYul.State.TrieRoot
+import EvmYul.State.BlockRLP
 
 import EvmYul.Maps.AccountMap
 import EvmYul.SpongeHash.Keccak256
