@@ -340,6 +340,14 @@ def isZero (a : UInt256) :=
 
 end UInt256
 
+/-- Two's-complement signed value in `[−2²⁵⁵, 2²⁵⁵ − 1]` of an unsigned 256-bit word `w`. -/
+def int256 (w : Nat) : Int :=
+  if w < 2 ^ 255 then (w : Int) else (w : Int) - 2 ^ 256
+
+/-- Unsigned 256-bit two's-complement encoding in `[0, 2²⁵⁶ − 1]` of an integer `x`. -/
+def uint256OfInt (x : Int) : Nat :=
+  (x % (2 ^ 256 : Int)).toNat
+
 -- | Convert from a list of little-endian bytes to a natural number.
 def fromBytes' : List UInt8 → ℕ
 | [] => 0

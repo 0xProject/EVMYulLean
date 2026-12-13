@@ -1,9 +1,9 @@
 import EvmYul.EVM.Proof.Execution
-import EvmYul.EVM.Proof.Memory
+import EvmYul.Proof.Memory
 
 /-! # Memory read-over-write along the real opcode path
 
-`EvmYul.EVM.Proof.Memory` states read-over-write for `MachineState.mstore`,
+`EvmYul.Proof.Memory` states read-over-write for `MachineState.mstore`,
 `MachineState.mstore8` and `MachineState.evmReturn` — the *implementations* of the
 memory opcodes. A correspondence proof does not get to apply those directly: it
 has an `EvmYul.EVM.step`, i.e. a `Step`/`StepOk` on a full `EVM.State`, and must
@@ -18,21 +18,11 @@ real opcode, and the corollaries below read memory back out of it.
 
 ## What discharges the in-bounds side condition
 
-The `Memory` lemmas that mention `μ.memory.size` are stated about the state
-*before* the write, and a caller generally cannot prove them: frames start at
-`memory.size = 0`, and charging memory expansion does not help, because
-`MachineState.M` only ever updates `activeWords`
-(`MachineState.memory_activeWords_update`, and `Z_ok_memory` for the charge that
-`Z` performs). `activeWords_step_MSTORE` below records that the real opcode does
-charge `M`, and `memory_step_MSTORE_eq` records that this charge leaves `memory`
-untouched — so `M` is genuinely not a source of in-bounds facts.
-
-The fact is instead produced by the store itself: `ByteArray.write` zero-extends
-its destination, so `MSTORE` makes its own span readable. `le_size_memory_step_MSTORE`
-is the resulting statement — `μ₀.toNat + 32 ≤ post.memory.size` holds *after* the
-opcode, with no hypothesis about memory beforehand. That is what a following
-`RETURN` or `MLOAD` needs, and it is what the canonical residual
-`H_return_step_MSTORE_RETURN_zero` runs on.
+`ByteArray.write` zero-extends its destination, so `MSTORE` makes its own span
+readable. `le_size_memory_step_MSTORE` is the resulting statement —
+`μ₀.toNat + 32 ≤ post.memory.size` holds *after* the opcode, with no hypothesis
+about memory beforehand. That is what a following `RETURN` or `MLOAD` needs, and
+it is what the canonical residual `H_return_step_MSTORE_RETURN_zero` runs on.
 
 No axiom is introduced and no proof is admitted.
 -/
@@ -146,37 +136,26 @@ theorem memory_step_MSTORE_eq (gasCost : ℕ) (pre : State) (s : Stack UInt256) 
       = (pre.toMachineState.mstore μ₀ μ₁).memory := rfl
 
 /-- **How far the real `MSTORE` opcode grows memory.** -/
-theorem size_memory_step_MSTORE (gasCost : ℕ) (pre : State) (s : Stack UInt256) (μ₀ μ₁ : UInt256)
-    (hpad : μ₀.toNat - pre.memory.size < 2 ^ System.Platform.numBits) :
+theorem size_memory_step_MSTORE (gasCost : ℕ) (pre : State) (s : Stack UInt256) (μ₀ μ₁ : UInt256) :
     (mstorePost gasCost pre s μ₀ μ₁).memory.size = max pre.memory.size (μ₀.toNat + 32) := by
   rw [memory_step_MSTORE_eq]
-  exact MachineState.size_memory_mstore_of_pad pre.toMachineState μ₀ μ₁ hpad
+  exact MachineState.size_memory_mstore pre.toMachineState μ₀ μ₁
 
 /-- **The in-bounds fact, at the opcode layer.** After a real `MSTORE` the stored
 span is inside memory — no hypothesis about memory beforehand, and in particular
-no appeal to charged expansion. This is the replacement for the unprovable
-`μ₀.toNat + 32 ≤ pre.memory.size`. -/
+no appeal to charged expansion. -/
 theorem le_size_memory_step_MSTORE (gasCost : ℕ) (pre : State) (s : Stack UInt256)
-    (μ₀ μ₁ : UInt256) (hpad : μ₀.toNat - pre.memory.size < 2 ^ System.Platform.numBits) :
+    (μ₀ μ₁ : UInt256) :
     μ₀.toNat + 32 ≤ (mstorePost gasCost pre s μ₀ μ₁).memory.size := by
-  rw [size_memory_step_MSTORE gasCost pre s μ₀ μ₁ hpad]
+  rw [size_memory_step_MSTORE gasCost pre s μ₀ μ₁]
   omega
-
-/-- The same, for a store starting at or before the current end of memory, where
-the `hpad` parameter discharges automatically. Fresh frames (`memory.size = 0`,
-`μ₀ = 0`) are the main instance. -/
-theorem le_size_memory_step_MSTORE_of_le (gasCost : ℕ) (pre : State) (s : Stack UInt256)
-    (μ₀ μ₁ : UInt256) (hstart : μ₀.toNat ≤ pre.memory.size) :
-    μ₀.toNat + 32 ≤ (mstorePost gasCost pre s μ₀ μ₁).memory.size :=
-  le_size_memory_step_MSTORE gasCost pre s μ₀ μ₁
-    (by rw [show μ₀.toNat - pre.memory.size = 0 from by omega]; exact Nat.two_pow_pos _)
 
 /-- **Reading back the word a real `MSTORE` opcode stored.** -/
 theorem readWithPadding_memory_step_MSTORE (gasCost : ℕ) (pre : State) (s : Stack UInt256)
-    (μ₀ μ₁ : UInt256) (hstart : μ₀.toNat ≤ pre.memory.size) :
+    (μ₀ μ₁ : UInt256) :
     (mstorePost gasCost pre s μ₀ μ₁).memory.readWithPadding μ₀.toNat 32 = μ₁.toByteArray := by
   rw [memory_step_MSTORE_eq]
-  exact MachineState.readWithPadding_memory_mstore_of_le pre.toMachineState μ₀ μ₁ hstart
+  exact MachineState.readWithPadding_memory_mstore pre.toMachineState μ₀ μ₁
 
 /-! ## What `RETURN` publishes -/
 
@@ -202,14 +181,12 @@ proof that has already discharged the pure value and control-flow obligations
 reduces to this residual shape. -/
 
 /-- **`MSTORE` then `RETURN`, as two real opcode steps.** The bytes the fragment
-returns are the word that was stored. Only `hstart` is assumed about memory, and
-for a store at the current end of memory it is free. -/
+returns are the word that was stored. -/
 theorem H_return_step_MSTORE_RETURN (f₁ g₁ f₂ g₂ : ℕ) (pre : State)
     (s s' : Stack UInt256) (μ₀ μ₁ len : UInt256)
     (hpop : pre.stack.pop2 = some (s, μ₀, μ₁))
     (hpop' : s.pop2 = some (s', μ₀, len))
-    (hlen : len.toNat = 32)
-    (hstart : μ₀.toNat ≤ pre.memory.size) :
+    (hlen : len.toNat = 32) :
     ∃ post, Runs [(f₁ + 1, g₁, (.MSTORE, none)), (f₂ + 1, g₂, (.RETURN, none))] pre post
       ∧ post.H_return = μ₁.toByteArray := by
   refine ⟨returnPost g₂ (mstorePost g₁ pre s μ₀ μ₁) s' μ₀ len,
@@ -217,7 +194,7 @@ theorem H_return_step_MSTORE_RETURN (f₁ g₁ f₂ g₂ : ℕ) (pre : State)
       (.one (step_RETURN f₂ g₂ (mstorePost g₁ pre s μ₀ μ₁) s' μ₀ len ?_)), ?_⟩
   · exact hpop'
   · rw [H_return_step_RETURN, hlen]
-    exact readWithPadding_memory_step_MSTORE g₁ pre s μ₀ μ₁ hstart
+    exact readWithPadding_memory_step_MSTORE g₁ pre s μ₀ μ₁
 
 /-- **The canonical fragment, no hypothesis about memory.** `MSTORE(0, v)` then
 `RETURN(0, 32)` returns `v`, from *any* starting state — in particular from a
@@ -231,7 +208,6 @@ theorem H_return_step_MSTORE_RETURN_zero (f₁ g₁ f₂ g₂ : ℕ) (pre : Stat
     ∃ post, Runs [(f₁ + 1, g₁, (.MSTORE, none)), (f₂ + 1, g₂, (.RETURN, none))] pre post
       ∧ post.H_return = sval.toByteArray :=
   H_return_step_MSTORE_RETURN f₁ g₁ f₂ g₂ pre s s' ⟨0⟩ sval len hpop hpop' hlen
-    (by show (0 : ℕ) ≤ _; exact Nat.zero_le _)
 
 /-- **The canonical fragment with the returned word opened up.** Same run as
 `H_return_step_MSTORE_RETURN_zero`, but the conclusion names the 32 base-256

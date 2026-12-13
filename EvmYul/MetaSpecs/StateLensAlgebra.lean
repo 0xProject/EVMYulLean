@@ -2,6 +2,7 @@ import EvmYul.StateOps
 import EvmYul.SharedStateOps
 import EvmYul.MachineStateOps
 import EvmYul.EVM.StateOps
+import EvmYul.Proof.Storage
 
 /-!
 Algebra of state lenses used to frame EVM updates.
@@ -132,66 +133,16 @@ def evmSubstateLens : StateLens EVM.State Unit Substate where
   get s := (sharedSubstateLens .EVM).get s.toSharedState
   set s u A := { s with toSharedState := (sharedSubstateLens .EVM).set s.toSharedState u A }
 
-private theorem lookupStorage_updateStorage_same (τ : OperationType) (acc : Account τ) (k v : UInt256) :
-    (acc.updateStorage k v).lookupStorage k = v := by
-  unfold Account.updateStorage Account.lookupStorage
-  by_cases hv : v == (default : UInt256)
-  · have hv0 : v = default := eq_of_beq hv
-    simp only [hv, ↓reduceIte, Std.TreeMap.getD_erase_self]
-    exact hv0.symm
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, Std.TreeMap.getD_insert_self]
-
-private theorem lookupStorage_updateStorage_ne (τ : OperationType) (acc : Account τ) {k k' v : UInt256}
-    (h : k ≠ k') : (acc.updateStorage k v).lookupStorage k' = acc.lookupStorage k' := by
-  unfold Account.updateStorage Account.lookupStorage
-  by_cases hv : v == (default : UInt256)
-  · simp only [hv, ↓reduceIte, Std.TreeMap.getD_erase]
-    simp [h]
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, Std.TreeMap.getD_insert]
-    simp [h]
-
-private theorem lookupTransient_updateTransient_same (τ : OperationType) (acc : Account τ)
-    (k v : UInt256) :
-    (acc.updateTransientStorage k v).lookupTransientStorage k = v := by
-  unfold Account.updateTransientStorage Account.lookupTransientStorage
-  by_cases hv : v == (default : UInt256)
-  · have hv0 : v = default := eq_of_beq hv
-    simp only [hv, ↓reduceIte, Std.TreeMap.getD_erase_self]
-    exact hv0.symm
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, Std.TreeMap.getD_insert_self]
-
-private theorem lookupTransient_updateTransient_ne (τ : OperationType) (acc : Account τ)
-    {k k' v : UInt256} (h : k ≠ k') :
-    (acc.updateTransientStorage k v).lookupTransientStorage k' =
-      acc.lookupTransientStorage k' := by
-  unfold Account.updateTransientStorage Account.lookupTransientStorage
-  by_cases hv : v == (default : UInt256)
-  · simp only [hv, ↓reduceIte, Std.TreeMap.getD_erase]
-    simp [h]
-  · simp only [hv, Bool.false_eq_true, ↓reduceIte, Std.TreeMap.getD_insert]
-    simp [h]
-
-private theorem setAccount_get_same (τ : OperationType) (s : State τ) (addr : AccountAddress)
-    (acc : Account τ) :
-    ((s.setAccount addr acc).accountMap.get? addr) = some acc := by
-  simp [State.setAccount]
-
-private theorem setAccount_get_ne (τ : OperationType) (s : State τ) {addr addr' : AccountAddress}
-    (acc : Account τ) (h : addr ≠ addr') :
-    ((s.setAccount addr acc).accountMap.get? addr') = s.accountMap.get? addr' := by
-  simp [State.setAccount, Std.TreeMap.getElem?_insert]
-  intro heq
-  exact absurd heq h
-
 theorem storageLens_get_set_same (τ : OperationType) :
     (storageLens τ).GetSetSame := by
   intro s key v
   unfold StateLens.get StateLens.set storageLens
   simp only
-  have hg := setAccount_get_same τ s key.1
+  have hg := State.lookupAccount_setAccount_self s key.1
     (((s.accountMap.get? key.1).getD default).updateStorage key.2 v)
+  simp only [State.lookupAccount] at hg
   simp only [hg]
-  exact lookupStorage_updateStorage_same τ _ key.2 v
+  exact Account.lookupStorage_updateStorage_self _ key.2 v
 
 theorem storageLens_get_set_ne (τ : OperationType) :
     (storageLens τ).GetSetNe := by
@@ -205,16 +156,18 @@ theorem storageLens_get_set_ne (τ : OperationType) :
     have hslot : slot ≠ slot' := by
       intro hs
       exact hne (congrArg (Prod.mk owner) hs)
-    have hg := setAccount_get_same τ s owner
+    have hg := State.lookupAccount_setAccount_self s owner
       (((s.accountMap.get? owner).getD default).updateStorage slot v)
+    simp only [State.lookupAccount] at hg
     simp only [hg]
     have hlookup :=
-      lookupStorage_updateStorage_ne τ ((s.accountMap.get? owner).getD default)
+      Account.lookupStorage_updateStorage_of_ne ((s.accountMap.get? owner).getD default)
         (k := slot) (k' := slot') (v := v) hslot
     simp only [hlookup]
     cases s.accountMap.get? owner <;> rfl
-  · have hg := setAccount_get_ne τ s
+  · have hg := State.lookupAccount_setAccount_of_ne s
       (((s.accountMap.get? owner).getD default).updateStorage slot v) howner
+    simp only [State.lookupAccount] at hg
     rw [hg]
 
 theorem storageLens_set_set_same (τ : OperationType) :
@@ -233,10 +186,11 @@ theorem transientLens_get_set_same (τ : OperationType) :
   intro s key v
   unfold StateLens.get StateLens.set transientLens
   simp only
-  have hg := setAccount_get_same τ s key.1
+  have hg := State.lookupAccount_setAccount_self s key.1
     (((s.accountMap.get? key.1).getD default).updateTransientStorage key.2 v)
+  simp only [State.lookupAccount] at hg
   simp only [hg]
-  exact lookupTransient_updateTransient_same τ _ key.2 v
+  exact Account.lookupTransientStorage_updateTransientStorage_self _ key.2 v
 
 theorem transientLens_get_set_ne (τ : OperationType) :
     (transientLens τ).GetSetNe := by
@@ -250,16 +204,19 @@ theorem transientLens_get_set_ne (τ : OperationType) :
     have hslot : slot ≠ slot' := by
       intro hs
       exact hne (congrArg (Prod.mk owner) hs)
-    have hg := setAccount_get_same τ s owner
+    have hg := State.lookupAccount_setAccount_self s owner
       (((s.accountMap.get? owner).getD default).updateTransientStorage slot v)
+    simp only [State.lookupAccount] at hg
     simp only [hg]
     have hlookup :=
-      lookupTransient_updateTransient_ne τ ((s.accountMap.get? owner).getD default)
+      Account.lookupTransientStorage_updateTransientStorage_of_ne
+        ((s.accountMap.get? owner).getD default)
         (k := slot) (k' := slot') (v := v) hslot
     simp only [hlookup]
     cases s.accountMap.get? owner <;> rfl
-  · have hg := setAccount_get_ne τ s
+  · have hg := State.lookupAccount_setAccount_of_ne s
       (((s.accountMap.get? owner).getD default).updateTransientStorage slot v) howner
+    simp only [State.lookupAccount] at hg
     rw [hg]
 
 theorem transientLens_set_set_same (τ : OperationType) :
@@ -277,13 +234,17 @@ theorem accountMapLens_get_set_same (τ : OperationType) :
     (accountMapLens τ).GetSetSame := by
   intro s addr acc
   unfold StateLens.get StateLens.set accountMapLens
-  simp only [setAccount_get_same, Option.getD_some]
+  have hg := State.lookupAccount_setAccount_self s addr acc
+  simp only [State.lookupAccount] at hg
+  simp only [hg, Option.getD_some]
 
 theorem accountMapLens_get_set_ne (τ : OperationType) :
     (accountMapLens τ).GetSetNe := by
   intro s addr addr' acc hne
   unfold StateLens.get StateLens.set accountMapLens
-  simp only [setAccount_get_ne τ _ _ hne]
+  have hg := State.lookupAccount_setAccount_of_ne s acc hne
+  simp only [State.lookupAccount] at hg
+  simp only [hg]
 
 theorem accountMapLens_set_set_same (τ : OperationType) :
     (accountMapLens τ).SetSetSame := by
@@ -518,14 +479,12 @@ theorem evmSubstate_preserves_storage (s : EVM.State) (A : Substate) (key : Stor
 theorem sstore_eq_storageLens (τ : OperationType) (s : State τ) (spos sval : UInt256)
     (acc : Account τ) (hacc : s.lookupAccount s.executionEnv.codeOwner = some acc) :
     (storageLens τ).get (State.sstore s spos sval) (s.executionEnv.codeOwner, spos) = sval := by
-  unfold State.sstore storageLens StateLens.get
+  unfold storageLens StateLens.get
   dsimp only
-  cases (Std.TreeMap.get! s.accountMap s.executionEnv.codeOwner)
-  dsimp only
-  rw [hacc]
-  dsimp only [Option.option, State.addAccessedStorageKey]
-  rw [setAccount_get_same]
-  exact lookupStorage_updateStorage_same τ acc spos sval
+  have hl := State.lookupAccount_sstore_self (k := spos) (v := sval) hacc
+  simp only [State.lookupAccount] at hl
+  rw [hl]
+  exact Account.lookupStorage_updateStorage_self acc spos sval
 
 end MetaSpec
 

@@ -1,6 +1,6 @@
 import EvmYul.EVM.Semantics
 import EvmYul.EVM.Proof.Fuel
-import EvmYul.Specs.UInt256BitVecBridge
+import EvmYul.Proof.UInt256
 
 /-!
 # Extrinsic Gas-Bounded Termination for the EVM Interpreter

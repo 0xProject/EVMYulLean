@@ -1,7 +1,7 @@
 import EvmYul.Yul.GasInterpreter
 import EvmYul.EVM.Gas
 import EvmYul.Specs.GasSpec
-import EvmYul.Specs.UInt256BitVecBridge
+import EvmYul.Proof.UInt256
 
 namespace EvmYul
 
