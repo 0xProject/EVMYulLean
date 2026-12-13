@@ -5,34 +5,56 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          python-version: '3.12'
-      - name: Install Python precompile dependencies
-        run: python -m pip install coincurve==21.0.0 typing-extensions==4.15.0 pycryptodome==3.23.0 eth-typing==5.2.1 py-ecc==8.0.0
-      - uses: leanprover/lean-action@v1
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
         with:
           test: false
-      - name: Build Conform and Yul test targets and run native Osaka CREATE2 checks
+      - name: Build split library, FFI, test, and conformance targets
+        shell: bash
         run: |
-          ~/.elan/bin/lake build conform yulSemanticsTests EvmYul.FFI.ffi:dynlib Conform.Create2OsakaChecks
+          set -euo pipefail
+          ~/.elan/bin/lake build EvmYulYul EvmYulEVM EvmYulProofs Conform yulSemanticsTests conform EvmYul.FFI.ffi:dynlib Conform.Create2OsakaChecks
+      - name: Verify Keccak256Fast standalone Init-only compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ~/.elan/bin/lean -DautoImplicit=false -DwarningAsError=true -R . -o "$RUNNER_TEMP/Keccak256Fast.olean" EvmYul/SpongeHash/Keccak256Fast.lean
+      - name: Typecheck and run axiom and safety gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ~/.elan/bin/lake env lean -DwarningAsError=true -DautoImplicit=false scripts/CheckAxioms.lean
+          ~/.elan/bin/lake env lean --run scripts/CheckAxioms.lean
+      - name: Run native Osaka CREATE2 checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          dynlibs_raw="$(~/.elan/bin/lake query libleanffi EvmYul.FFI.ffi:dynlib)"
+          mapfile -t dynlibs <<< "$dynlibs_raw"
+          test "${#dynlibs[@]}" -eq 2
           set +e
-          out="$(~/.elan/bin/lake env lean --load-dynlib=.lake/build/lib/libleanffi.so --load-dynlib=.lake/build/lib/lean/evmyul_EvmYul_FFI_ffi.so --run Conform/Create2OsakaChecks.lean 2>&1)"
+          out="$(~/.elan/bin/lake env lean \
+            --load-dynlib="${dynlibs[0]}" \
+            --load-dynlib="${dynlibs[1]}" \
+            --run Conform/Create2OsakaChecks.lean 2>&1)"
           status=$?
           set -e
           printf '%s\n' "$out"
           test "$status" -eq 0
           test "$out" = "Osaka CREATE2 storage reset and nonce/code collision checks passed:4"
       - name: Run Yul semantics tests
+        shell: bash
         run: |
-          # The runner exits 1 if any check fails. A Lean `panic!` (e.g. a precompile whose
-          # Python dependency is missing) does not stop the run, so it fails the step too.
+          set -euo pipefail
           set +e
           out="$(~/.elan/bin/lake exe yulSemanticsTests 2>&1)"
           status=$?
@@ -43,3 +65,84 @@ jobs:
             exit 1
           fi
           exit "$status"
+
+  conform:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install Python precompile dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install coincurve==21.0.0 typing-extensions==4.15.0 pycryptodome==3.23.0 eth-typing==5.2.1 py-ecc==8.0.0
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          test: false
+      - name: Build conform executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          ~/.elan/bin/lake build conform
+      - name: Run abbreviated conformance whitelist on pull requests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ~/.elan/bin/lake exe conform 4 \
+            add_d0g0v0_Cancun \
+            mul_d0g0v0_Cancun \
+            sloadGasCost_d0g0v0_Cancun \
+            sstore_0toX_d0g0v0_Cancun \
+            mem32b_singleByte_d0g0v0_Cancun \
+            MCOPY_d0g0v0_Cancun \
+            02_tloadAfterTstore_d0g0v0_Cancun \
+            08_revertUndoesTransientStore_d0g0v0_Cancun \
+            create2InitCodes_d0g0v0_Cancun \
+            create2collisionBalance_d0g0v0_Cancun \
+            CallEcrecover1_d0g0v0_Cancun \
+            CallSha256_1_d0g0v0_Cancun \
+            CallRipemd160_1_d0g0v0_Cancun \
+            CALLBlake2f_d0g0v0_Cancun \
+            modexp_d0g0v0_Cancun
+      - name: Run full conformance suite on main push or manual dispatch
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ~/.elan/bin/lake test
+
+  actionlint:
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.7
+      ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+      SHELLCHECK_OPTS: --enable=check-unassigned-uppercase,deprecate-which,avoid-nullary-conditions,check-set-e-suppressed,check-extra-masked-returns
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Check GitHub workflows with actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          os=$(uname -s)
+          arch=$(uname -m)
+          if [[ "${os}-${arch}" != "Linux-x86_64" ]]; then
+            echo "error: expected Linux-x86_64 for pinned actionlint binary, got ${os}-${arch}" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --silent --show-error --fail-with-body -L \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            -o "$archive"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$archive" | sha256sum -c -
+          tar xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" .github/workflows/
+          rm -f "$archive" "$RUNNER_TEMP/actionlint"

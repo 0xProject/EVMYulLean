@@ -5,8 +5,8 @@ require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git"@"v4.35.0"
 
 package «evmyul» {
-  moreLeanArgs := #["-DautoImplicit=false"]
-  moreServerOptions := #[⟨`autoImplicit, false⟩]
+  moreLeanArgs := #["-DautoImplicit=false", "-DwarningAsError=true"]
+  moreServerOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]
 }
 
 def sha2Commit : String := "565f65009bdd98267361b17d50cddd7c9beb3e6c"
