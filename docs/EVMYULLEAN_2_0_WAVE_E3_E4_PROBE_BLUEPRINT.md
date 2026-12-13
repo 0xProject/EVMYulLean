@@ -1,35 +1,40 @@
-# EVMYulLean 2.0 — Wave E3 & E4 Architectural Probe & Blueprint (`E3-probe-conform-eest-and-metaspecs`)
+# EVMYulLean 2.0 — Architecture, Multi-Fork Dispatch, and Proof Modules
 
-## 1. Multi-Fork Network Dispatch (`Shanghai`, `Cancun`, `Prague`, `Osaka`) & EEST Alignment
+## 1. Multi-Fork Network Dispatch (`Shanghai`, `Cancun`, `Prague`, `Osaka`)
 
-### Current State in `Conform/TestRunner.lean` & `Conform/Model.lean`
-1. `Conform/TestRunner.lean` filters tests exclusively by `test.network.startsWith "Cancun"` and calls `EVM.intrinsicGas T` with the default `.Cancun` parameter.
-2. `EvmYul/EVM/Gas.lean` defines `inductive Fork` (`Frontier .. Shanghai, Cancun, Prague, Osaka`) with `Fork.hasEIP2929` and `Fork.hasEIP7623`, and `intrinsicGas (T : Transaction) (fork : Fork := .Cancun)`.
-3. `EvmYul/EVM/PragueOsakaSpecs.lean` defines EIP-7702 delegation indicators (`0xef0100 || addr`, `extractDelegationTarget?`, `encodeDelegationIndicator`), EIP-2537 BLS12-381 precompile gas schedules, EIP-2935 historical blockhash ring buffer (`8191`), EIP-7951 `P256VERIFY` (`6900` gas), and EIP-6780 same-transaction `SELFDESTRUCT` preservation.
-
-### Target Multi-Fork Dispatch Blueprint (`EvmYul/Specs/ConformMultiFork.lean` & `Conform/TestRunner.lean`)
-- **`Fork.ofNetworkString (net : String) : Option EVM.Fork`**:
-  - Maps `"Shanghai"` prefix $\to$ `some .Shanghai`
-  - Maps `"Cancun"` prefix $\to$ `some .Cancun`
-  - Maps `"Prague"` prefix $\to$ `some .Prague`
-  - Maps `"Osaka"` prefix $\to$ `some .Osaka`
-- **Conservative Extension Theorem (`cancun_conservative`)**:
-  - `ofNetworkString "Cancun" = some .Cancun` and `intrinsicGas tx .Cancun` preserves 100% of existing Cancun conformance behavior.
-- **Prague/Osaka EIP-7623 Calldata Floor Dominance (`prague_intrinsicGas_ge_cancun`)**:
-  - For all transactions `tx`, `EVM.intrinsicGas tx .Cancun ≤ EVM.intrinsicGas tx .Prague` and `EVM.intrinsicGas tx .Prague = EVM.intrinsicGas tx .Osaka`.
-- **EIP-3529 Refund Cap (`effectiveGasRefund`)**:
-  - `effectiveGasRefund gasUsed refundCounter = min refundCounter (gasUsed / 5) ≤ gasUsed / 5`, ensuring net gas charged is at least `gasUsed - gasUsed / 5`.
+### Conformance Harness & Fork Dispatch (`Conform/MultiFork.lean` & `Conform/TestRunner.lean`)
+1. `Conform/MultiFork.lean` defines:
+   - `EVM.Fork.ofNetworkString (net : String) : Option EVM.Fork` mapping `"Shanghai"`, `"Cancun"`, `"Prague"`, and `"Osaka"` prefixes to `some .Shanghai`, `some .Cancun`, `some .Prague`, and `some .Osaka` (and returning `none` for unknown networks, proved by `ofNetworkString_unknown`).
+   - `EVM.Fork.isSupportedConformNetwork (net : String) : Bool`.
+   - `EVM.Fork.transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork` and `EVM.Fork.forkForBlock (net : String) (timestamp : ℕ) : Option EVM.Fork`, handling `ShanghaiToCancunAtTime15k`, `CancunToPragueAtTime15k`, and `PragueToOsakaAtTime15k` (proved at `14999` and `15000` by `forkForBlock_*`).
+   - `Conform.checkIntrinsicGasForFork (fork : EVM.Fork) (tx : Transaction) : Bool`.
+   - `Conform.effectiveGasRefund (gasUsed refundCounter : Nat) : Nat := min refundCounter (gasUsed / 5)` and `Conform.netGasUsedAfterRefund`, with `effectiveGasRefund_le_fifth`, `netGasUsedAfterRefund_ge_four_fifths`, `netGasUsedAfterRefund_mul_five`, and `effectiveGasRefund_at_cap`.
+2. `Conform/TestRunner.lean` dispatches each block using `EVM.Fork.transitionFork?` (falling back to `EVM.Fork.ofNetworkString test.network`) and threads `fork` through `validateTransaction`, `executeTransaction`, `runSystemCall`, and `validateBlock`.
+3. `EvmYul/EVM/Gas.lean` defines `inductive Fork` (`Frontier .. Shanghai, Cancun, Prague, Osaka`) with `Fork.hasEIP2929`, `Fork.hasEIP7623`, `Fork.hasEIP7702`, and `Fork.isOsaka`, and parameterizes `intrinsicGas (T : Transaction) (fork : Fork := .Cancun)` and `C' (s : State) (instr : Operation .EVM) (fork : Fork := .Cancun)`. `EvmYul/Specs/GasSpec.lean` proves `intrinsicGas_prague_ge_cancun`.
+4. `EvmYul/State/Account.lean` and `EvmYul/EVM/Semantics.lean` (`applyPrecompile`) wire EVM precompiled contracts `0x01`–`0x0a` (`ecrec`, `sha256`, `rip160`, `identity`, `expmod`, `bnAdd`, `bnMul`, `snarkv`, `blake2F`, `pointEval`). `EvmYul/EVM/PragueOsakaSpecs.lean` holds standalone EIP-7702 delegation designator helpers (`eip7702Prefix`, `isDelegationDesignator`, `encodeDelegationDesignator`, `extractDelegatedBytes`, `extract_encode_delegation_roundtrip`, `isDelegationDesignator_eq_isDelegationDesignationCode`), EIP-2537 BLS12-381 gas constants (`bls12G1AddGas`, `bls12G2AddGas`, `bls12MapFpToG1Gas`, `bls12MapFp2ToG2Gas`, `bls12PairingGas`, `bls12PairingGas_monotone`, `bls12PairingGas_pos`), EIP-7951 `p256VerifyGas` (`6900`), EIP-2935 `historyServeWindow` (`8191`) / `eip2935RingSlot` (`eip2935RingSlot_lt_window`), and EIP-6780 `shouldDeleteAccountEIP6780` (`eip6780_preserves_preexisting_account`); the BLS12-381 and `P256VERIFY` precompile gas constants in `PragueOsakaSpecs.lean` are standalone specifications not yet wired as precompile dispatch arms in `PrecompiledContract` / `applyPrecompile`.
 
 ---
 
-## 2. Blueprint for the 5 `EvmYul/MetaSpecs/` Modules & Wave E4 Bridges
+## 2. Implemented Proof, Spec, and MetaSpec Modules
 
-| Module | Core Abstraction | Key Certified Theorems (`0 sorryAx`, `non_vacuous_and_tight`) |
+| Module | Core Abstraction | Key Certified Theorems / Definitions |
 | :--- | :--- | :--- |
-| **`EvmYul/MetaSpecs/DialectCommutation.lean`** | Commutation of shared `Operation` semantics and dynamic gas between `.Yul` and `.EVM`. | `yul_evm_sload_gas_commutes`, `yul_evm_sstore_gas_commutes`, `yul_evm_keccak256_gas_commutes`, `yul_evm_exp_gas_commutes`, `yul_evm_copy_gas_commutes`, `yul_evm_log_gas_commutes`, `yul_evm_verylow_arith_gas_commutes`. |
-| **`EvmYul/MetaSpecs/StateLensAlgebra.lean`** | Generic `StateLens (S K V : Type)` and `unchangedExcept` frame algebra over `AccountMap`, `StorageMap`, `TransientStorage`, `Memory`, and `Substate`. | `get_set_same`, `get_set_ne`, `set_set_same`, `unchangedExcept_refl`, `unchangedExcept_symm`, `unchangedExcept_trans`, `unchangedExcept_update_self`. |
-| **`EvmYul/MetaSpecs/StaticCallAndRollback.lean`** | `STATICCALL` (`perm = false`) world-state immutability and atomic checkpoint restoration on `REVERT` vs exceptional halt. | `staticMode_forbids_mutation`, `prepareChildCallEnv_preserves_static_mode`, `revertRollback_restores_worldState`, `exceptionRollback_restores_worldState_and_burns_gas`, `revert_preserves_remaining_gas_minus_mem`. |
-| **`EvmYul/MetaSpecs/GasTermination.lean`** | Lexicographic termination measure `evmTerminationMeasure (depth gasAvail : Nat) := (1024 - min depth 1024) * 2^64 + gasAvail`. | `consumeYulGas_strict_decrease`, `call_depth_component_strict_decrease`, `child_call_measure_strict_decrease`, `gas_63_64_cap_strict_decrease`, `gas_63_64_cap_le_self`. |
-| **`EvmYul/Specs/ConformMultiFork.lean`** | Multi-fork network parser, EIP-7623 floor monotonic ordering, and EIP-3529 refund cap. | `ofNetworkString_shanghai`, `ofNetworkString_cancun`, `ofNetworkString_prague`, `ofNetworkString_osaka`, `effectiveGasRefund_le_fifth`, `prague_intrinsicGas_ge_cancun`. |
-| **`EvmYul/Specs/YulEvmGasEquivalence.lean`** (Wave E4) | Total Yul step gas `yulStepTotalGas = yulPrimOpDynamicGas + yulMemoryExpansionGas` and sequential `consumeYulGas` composition for Verity `Compiler/Proofs/`. | `consumeYulGas_seq_ok_iff`, `consumeYulGas_seq_remaining`, `yulStepTotalGas_ge_dynamic`, `yulStepTotalGas_ge_memory`, `yulPrimOpDynamicGas_sload_eq`, `yulPrimOpDynamicGas_sstore_eq`, `yulPrimOpDynamicGas_keccak256_eq`. |
-| **`EvmYul/Specs/MessageCallSimulation.lean`** (Wave E4) | 63/64 message-call gas forwarding `forwardedCallGas` and caller/child frame composition connecting `Yul.MessageCallCombinator` to `EVM.Gas.L`. | `forwardedCallGas_no_stipend_le_L`, `forwardedCallGas_staticCall_no_stipend`, `prepareChildCallEnv_depth_inc`, `prepareChildCallEnv_call_owner_and_sender`, `prepareChildCallEnv_staticCall_invariants`, `callerGasAfterChildReturn_le_avail`. |
+| **`EvmYul/MetaSpecs/DialectCommutation.lean`** | Shared observation `Related` and `Instruction` commutation between `.Yul` and `.EVM`. | `sload_commutes`, `tload_commutes`, `calldatacopy_commutes`, `log_commutes`, `effects_commute`, `yul_step_effect`, `evm_step_effect`, `dynamic_gas_commutes`, `sstore_gas`, `base_mid_gas`, `dialect_commutation`. |
+| **`EvmYul/MetaSpecs/StateLensAlgebra.lean`** | `StateLens (S K V : Type)` and `unchangedExcept` frame algebra over `State τ`, `SharedState τ`, and `EVM.State`. | `unchangedExcept_refl`, `unchangedExcept_trans`, `unchangedExcept_set_self`, `storageLens_get_set_same`, `storageLens_get_set_ne`, `storageLens_set_set_same`, `transientLens_*`, `accountMapLens_*`, `substateLens_*`, `sstore_eq_storageLens`. |
+| **`EvmYul/Specs/GasSpec.lean`** | Yellow Paper gas bounds, EIP-150 63/64 cap, EIP-2929/2200/3529 monotonicity, and EIP-7623 ordering. | `L_le_self`, `L_one_eq_one`, `not_L_lt_self_of_pos`, `L_lt_self_of_ge_64`, `L_monotone`, `Cm_zero`, `csloadPure_warm_le_cold`, `csstorePure_warm_le_cold`, `csstorePure_noop_eq_warm`, `ckeccak256Pure_monotone`, `clogPure_topic_monotone`, `intrinsicGas_prague_ge_cancun`. |
+| **`EvmYul/Specs/PureKeccak256.lean`** | Pure Keccak-256 specification connected to NIST FIPS 202 and `MachineState.keccak256`, plus kernel `rfl` test vectors. | `keccak256_eq_fips202`, `keccak256_size`, `extractKeccakMemorySlice_eq_readWithPadding`, `keccak256MemorySlice_eq_fips202`, `keccak256MemorySlice_eq_machineState`, `machine_keccak256_result`, `keccak256_test_{empty,abc,135_a,136_a,200_bytes}`. |
+| **`EvmYul/Specs/YellowPaperTraceability.lean`** | Registry and proofs linking Yellow Paper Eq. `(43)`, `(65)`, `(326)`, `(328)`, `(331)` and EIP-7623 to `EvmYul` symbols. | `yellowPaperEquationRegistry`, `yp_eq_328_memory_one`, `yp_eq_328_memory_monotone`, `yp_eq_331_cap_eq_self_of_lt_64`, `yp_eq_65_initcode_word_bound`, `yp_eq_65_initcode_word_bound_tight`, `eip7623_prague_ge_cancun`, `eip7623_prague_floor_dominates_zero_heavy`. |
+| **`EvmYul/Specs/YulEvmGasEquivalence.lean`** | Total Yul step gas `yulStepTotalGas = yulPrimOpDynamicGas + yulMemoryExpansionGas` and sequential `consumeYulGas` composition. | `consumeYulGas_seq_iff`, `yulPrimOpDynamicGas_keccak256_eq`, `yulPrimOpDynamicGas_sload_eq`, `yulPrimOpDynamicGas_sstore_eq`, `yulPrimOpDynamicGas_log_eq`, `yulStepTotalGas_ge_dynamic`, `yulStepTotalGas_ge_memory`, `yulStepTotalGas_keccak256_monotone`, `yulStepTotalGas_log_topic_monotone`, `yulStepTotalGas_sload_warm_le_cold`. |
+| **`EvmYul/Proof/UInt256.lean`**, **`EvmYul/Proof/Memory.lean`**, **`EvmYul/Proof/Storage.lean`** | Shared proof libraries for `UInt256`, `ByteArray` / `MachineState` memory, and dialect-polymorphic `State τ` storage/transient storage. | `UInt256.add_sub_cancel`, `UInt256.fromSigned_eq_int256`, `readWithPadding_write_self`, `M_mono`, `mstore_memory_comm`, `MemoryOnlyUpdate`, `storageAt_sstore_*`, `transientStorageAt_tstore_*`, `perm_sstore`, `perm_tstore`. |
+| **`EvmYul/Yul/Proof/Fuel.lean`**, **`EvmYul/Yul/Proof/Interpreter.lean`**, **`EvmYul/Yul/Proof/Rules.lean`** | Yul fuel monotonicity, fuel-free execution predicates, fuel-indexed stepping equations, and operational rules. | `OutOfFuelOrEq`, `Fuel.mono`, `Exec`, `Eval`, `EvalArgs`, `Call`, `PrimCall`, `exec_*`, `loop_step`, `primCall_*`, `Exec.block_*`, `Call.of_exec_body_*`, `PrimCall.*`, `Exec.if_*`, `Exec.switch_*`, `Exec.for_*`. |
+| **`EvmYul/Yul/WellScoped.lean`** & **`EvmYul/Yul/ScopingEquiv.lean`** | Yul static scope checker and semantic equivalence between permissive and strict variable-erasing Yul interpreters. | `WellScoped`, `YulContract.WellScoped`, `exec_equiv_execStrict`, `exec_equiv_execStrict_ok`, `call_equiv_callStrict`, `execTopLevel_sharedState_eq`. |
+| **`EvmYul/EVM/Proof/{Execution,Block,Interpreter,MemoryStep,Observation,Fuel,GasTermination}.lean`** | EVM instruction/block execution, memory/state observation lemmas, fuel monotonicity, and extrinsic gas-bounded termination. | `Step`, `Runs`, `XStepAt`, `XRuns`, `RunUntil`, `afterMachineOp`, `afterStateOp`, `afterLogOp`, `Fuel.mono`, `XExec`/`XiExec`/`ThetaExec`/`LambdaExec`/`UpsilonExec`, `C'_pos_of_non_halting`, `Ccallgas_lt_Ccall`, `Ξ_total`, `Υ_total`, `Ξ_total_iff_XiExec`, `Υ_total_iff_UpsilonExec`. |
+| **`EvmYul/SpongeHash/Keccak256Proof.lean`** & **`EvmYul/SpongeHash/Fips202/`** | NIST FIPS 202 specification and equivalence with `EvmYul.SpongeHash.Keccak256.keccak256` and `@[csimp]` fast implementation. | `EvmYul.SpongeHash.Fips202.keccakP_eq_alg7`, `EvmYul.SpongeHash.Keccak256.keccak256_eq_fips202`, `EvmYul.SpongeHash.Keccak256.keccak256_eq_fast`. |
+
+---
+
+## 3. Yul Gas Accounting Notes (`EvmYul/Yul/GasInterpreter.lean` & `EvmYul/Yul/Interpreter.lean`)
+
+- `yulPrimOpDynamicGas` and `yulMemoryExpansionGas` reuse `EvmYul.EVM.Gas` helpers (`CsloadPure`, `CsstorePure`, `CselfdestructPure`, `CexpPure`, `Ckeccak256Pure`, `CcopyPure`, `ClogPure`, `Ccall`, `R`, `memoryExpansionCostPure`).
+- `consumeYulGas (s : Yul.State) (cost : ℕ) : Except Yul.Exception Yul.State` deducts `cost` from `s.toMachineState.gasAvailable` and throws `.error .OutOfFuel` when `s.toMachineState.gasAvailable.toNat < cost` (`consumeYulGas_outOfFuel_iff`).
+- `primCallWithGas` wraps `primCall` with `consumeYulGas s₀ (yulOpTotalGas fork s₀ prim args)` (`primCallWithGas_outOfFuel_of_lt`, `primCallWithGas_eq_primCall_of_le`), while `primCall` and `exec` remain un-metered.
