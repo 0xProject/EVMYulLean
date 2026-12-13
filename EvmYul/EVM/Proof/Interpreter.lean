@@ -400,9 +400,7 @@ The witness is symbolic in the account map, substate and execution environment �
 only the code is fixed — so it does not depend on evaluating a concrete machine
 state. -/
 
-theorem C'_STOP (s : State) : C' s .STOP = 0 := by
-  simp [C', InstructionGasGroups.Wcopy, InstructionGasGroups.Wextaccount,
-    InstructionGasGroups.Wzero, GasConstants.Gzero]
+theorem C'_STOP (s : State) : C' s .STOP = 0 := rfl
 
 /-- `STOP` touches no memory, so it expands none. -/
 theorem memoryExpansionCost_STOP (s : State) : memoryExpansionCost s .STOP = 0 := by
@@ -413,10 +411,8 @@ theorem memoryExpansionCost_STOP (s : State) : memoryExpansionCost s .STOP = 0 :
 theorem Z_STOP (validJumps : Array UInt256) (pre : State) (hstack : pre.stack.length ≤ 1024) :
     Z validJumps .STOP pre
       = .ok ({pre with gasAvailable := pre.gasAvailable - UInt256.ofNat 0}, 0) := by
-  simp only [Z, W, memoryExpansionCost_STOP, C'_STOP]
-  rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-  simp only [δ, α, Operation.isCreate, reduceIte, reduceCtorEq, false_and, Bind.bind, Except.bind,
-    pure, Except.pure]
+  simp only [Z, X_Z, X_W, δ, α, Option.getD, Nat.not_lt_zero,
+    memoryExpansionCost_STOP, C'_STOP, Operation.isCreate, reduceIte, reduceCtorEq, false_and]
   simp [hstack]
 
 /-- The state a `STOP` leaves behind: this instruction's gas paid, and the return

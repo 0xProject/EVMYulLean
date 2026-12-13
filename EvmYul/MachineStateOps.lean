@@ -1,5 +1,3 @@
-import Std.Data.TreeMap
-
 import EvmYul.MachineState
 
 import EvmYul.SpongeHash.Keccak256
@@ -18,8 +16,6 @@ def writeBytes
 
 namespace MachineState
 
-open Std (TreeMap)
-
 -- Appendix H, (320)
 def M (s f l : ℕ) : ℕ :=
   match l with
@@ -28,9 +24,6 @@ def M (s f l : ℕ) : ℕ :=
     -- ⌈ (f + l) ÷ 32 ⌉
     -- The addition is not subject to s²⁵⁶ division (at least that's what MSTORE suggests)
     max s ((f + l + 31) / 32)
-
-def x : ByteArray := "hello".toUTF8
-def y : ByteArray := "kokusho".toUTF8
 
 def writeWord (self : MachineState) (addr val : UInt256) : MachineState :=
   let numOctets := 32

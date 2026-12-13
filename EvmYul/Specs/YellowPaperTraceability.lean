@@ -103,8 +103,9 @@ theorem eip7623_prague_floor_dominates_zero_heavy {zeroBytes : ℕ} (h : 0 < zer
 /-- Full transaction-level `intrinsicGas` monotonicity from `Cancun` to `Prague`. -/
 theorem intrinsicGas_cancun_le_prague (T : Transaction) :
     intrinsicGas T .Cancun ≤ intrinsicGas T .Prague := by
-  unfold intrinsicGas Fork.hasEIP7623
-  simp
+  unfold intrinsicGas
+  dsimp only [Fork.hasEIP7623]
+  exact Nat.le_max_left _ _
 
 end Specs
 

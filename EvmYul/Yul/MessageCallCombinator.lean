@@ -78,7 +78,8 @@ def restoreParentCallEnv (parentEnv childEnv : ExecutionEnv .Yul) : ExecutionEnv
     source := parentEnv.source
     weiValue := parentEnv.weiValue
     depth := parentEnv.depth
-    perm := parentEnv.perm }
+    perm := parentEnv.perm
+    chainId := parentEnv.chainId }
 
 theorem restoreParentCallEnv_preserves_parent
     (parentEnv childEnv : ExecutionEnv .Yul) :
@@ -89,6 +90,10 @@ theorem restoreParentCallEnv_preserves_parent
     restored.depth = parentEnv.depth ∧
     restored.perm = parentEnv.perm := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem restoreParentCallEnv_chainId
+    (parentEnv childEnv : ExecutionEnv .Yul) :
+    (restoreParentCallEnv parentEnv childEnv).chainId = parentEnv.chainId := rfl
 
 theorem effectivePerm_staticCall (p : Bool) : effectivePerm .StaticCall p = false := by
   rfl

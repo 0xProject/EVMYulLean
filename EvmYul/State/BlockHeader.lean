@@ -24,6 +24,7 @@ namespace EvmYul
 `baseFeePerGas` `f`
 `withdrawalsRoot` (EIP-4895)
 `parentBeaconBlockRoot` (EIP-4877)
+`requestsHash` (EIP-7685)
 -/
 structure BlockHeader where
   parentHash    : UInt256
@@ -47,6 +48,7 @@ structure BlockHeader where
   withdrawalsRoot : ByteArray
   blobGasUsed     : UInt64
   excessBlobGas   : UInt64
+  requestsHash    : Option ByteArray := none
 deriving DecidableEq, Inhabited, Repr, BEq
 
 def prettyDifference (h₁ h₂ : BlockHeader) : String := Id.run do
@@ -71,6 +73,7 @@ def prettyDifference (h₁ h₂ : BlockHeader) : String := Id.run do
   if h₁.withdrawalsRoot != h₂.withdrawalsRoot then result := result ++ "different withdrawalsRoot\n"
   if h₁.blobGasUsed != h₂.blobGasUsed then result := result ++ "different blobGasUsed\n"
   if h₁.excessBlobGas != h₂.excessBlobGas then result := result ++ "different excessBlobGas\n"
+  if h₁.requestsHash != h₂.requestsHash then result := result ++ "different requestsHash\n"
 
   result
 

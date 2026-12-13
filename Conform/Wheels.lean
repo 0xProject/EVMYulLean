@@ -3,8 +3,6 @@ import EvmYul.UInt256
 import EvmYul.Wheels
 import Std.Data.TreeMap
 
-import Mathlib.Data.Multiset.Sort
-
 namespace Lean.Json
 
 def getObjValAs!
@@ -32,7 +30,7 @@ def getObjValAsD! (j : Json) (α : Type) [FromJson α] [Inhabited α] (k : Strin
 
 def getObjVals?
   (self : Json) (α β : Type) [Ord α] [FromJson α] [FromJson β] : Except String (Std.TreeMap α β compare) := do
-  let keys : Array String ← Array.map Prod.fst <$> Std.TreeMap.Raw.toArray <$> self.getObj?
+  let keys ← Std.TreeMap.Raw.keysArray <$> self.getObj?
   let mut result : Std.TreeMap α β compare := ∅
   for k in keys do
     if let .ok key := FromJson.fromJson? (Json.str k) then
@@ -101,8 +99,3 @@ end
 end DebuggingAndProfiling
 
 end EvmYul
-
-def computeToList! {α}
-                   [LE α] [IsTrans α (· ≤ ·)] [Std.Antisymm (α := α) (· ≤ ·)] [Std.Total (α := α) (· ≤ ·)]
-                   [DecidableRel (α := α) (· ≤ ·)] (m : Multiset α) : List α :=
-  m.sort (· ≤ ·)

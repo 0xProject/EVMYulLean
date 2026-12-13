@@ -47,10 +47,10 @@ def Halting (w : Operation .EVM) : Bool :=
 /-- `H`'s machine-state argument does not influence whether `X` halts. -/
 theorem H_eq_none_iff {μ : MachineState} {w : Operation .EVM} :
     H μ w = none ↔ Halting w = false := by
-  simp only [H, Halting, Bool.or_eq_false_iff, decide_eq_false_iff_not]
-  split
-  · rename_i h; simp [h]
-  · split <;> rename_i h₁ h₂ <;> simp [h₁, h₂]
+  cases w with
+  | StopArith a => cases a <;> simp [H, X_H, Halting]
+  | System s => cases s <;> simp [H, X_H, Halting]
+  | _ => simp [H, X_H, Halting]
 
 theorem H_eq_none_of_not_halting {μ : MachineState} {w : Operation .EVM}
     (h : Halting w = false) : H μ w = none :=
@@ -165,7 +165,7 @@ theorem elim_guard_not {α ε : Type} {c : Prop} [Decidable c] {e : ε}
 expansion and nothing else moves. -/
 theorem Z_ok_state {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
     {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) : mid = zMid pre w := by
-  simp only [Z, Bind.bind, Except.bind, pure, Except.pure] at h
+  simp only [Z, X_Z] at h
   repeat replace h := elim_guard h
   exact (congrArg Prod.fst (Except.ok.inj h)).symm
 
@@ -175,9 +175,7 @@ without the caller having to supply its depth. -/
 theorem Z_ok_stack_length {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
     {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     (δ w).getD 0 ≤ pre.stack.length := by
-  simp only [Z, Bind.bind, Except.bind, pure, Except.pure] at h
-  replace h := elim_guard h
-  replace h := elim_guard h
+  simp only [Z, X_Z] at h
   replace h := elim_guard h
   exact Nat.le_of_not_lt (elim_guard_not h)
 

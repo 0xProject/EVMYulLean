@@ -265,6 +265,121 @@ theorem readWithPadding_eq_extract (source : ByteArray) (addr len : ℕ)
   ext1
   simp
 
+/-- `readWithoutPadding` is an `Array.extract` slice of the underlying data. -/
+theorem readWithoutPadding_eq_extract (source : ByteArray) (addr len : ℕ) :
+    source.readWithoutPadding addr len = ⟨source.data.extract addr (addr + len)⟩ := by
+  unfold ByteArray.readWithoutPadding
+  split
+  · ext1
+    simp only [ByteArray.data_empty]
+    exact (Array.extract_eq_empty_of_le (by rw [ByteArray.size_data]; omega)).symm
+  · dsimp only
+    ext1
+    apply Array.ext'
+    simp only [Array.toList_extract, List.extract_eq_take_drop]
+    rw [show addr + len - addr = len from by omega]
+    rcases Nat.le_total len (source.size - addr) with hle | hle
+    · rw [Nat.min_eq_left hle]
+    · rw [Nat.min_eq_right hle,
+        List.take_of_length_le
+          (by rw [List.length_drop, Array.length_toList, ByteArray.size_data])]
+      exact (List.take_of_length_le
+        (by rw [List.length_drop, Array.length_toList, ByteArray.size_data]; exact hle)).symm
+
+/-- `readWithPadding` always produces `len` bytes when `len < 2 ^ 64`. -/
+theorem readWithPadding_size (m : ByteArray) (addr len : ℕ) (hl64 : len < 2 ^ 64) :
+    (m.readWithPadding addr len).size = len := by
+  unfold ByteArray.readWithPadding
+  rw [ite_eq_right (by omega)]
+  dsimp only
+  rw [readWithoutPadding_eq_extract, ByteArray.size_append]
+  simp only [ByteArray.size, Array.size_extract, Array.size_replicate]
+  omega
+
+/-- The `i`-th byte of `m`, or `0` when `i ≥ m.size`. -/
+def getByte (m : ByteArray) (i : ℕ) : UInt8 :=
+  (m.data[i]?).getD 0
+
+/-- Pointwise byte semantics of `ByteArray.write`, valid for any `dest.size` (both
+in-bounds overwrites and growing writes, including any zero-filled gap before `destAddr`). -/
+theorem write_getByte (src dest : ByteArray) (destAddr len j : ℕ)
+    (hlen : 0 < len) (hsrc : src.size = len) :
+    getByte (ByteArray.write src 0 dest destAddr len) j =
+      if destAddr ≤ j ∧ j < destAddr + len then getByte src (j - destAddr) else getByte dest j := by
+  have hsd : src.data.toList.length = len := by
+    rw [Array.length_toList, ByteArray.size_data]; exact hsrc
+  unfold ByteArray.write getByte
+  rw [ite_eq_right (by omega)]
+  dsimp only
+  simp only [List.drop_zero, List.take_of_length_le (Nat.le_of_eq hsd), hsd, Nat.sub_self,
+    List.replicate_zero, List.append_nil, ← Array.getElem?_toList]
+  set pre := dest.data.toList ++ List.replicate (destAddr - dest.data.toList.length) 0
+  have hpre_len : (pre.take destAddr).length = destAddr := by
+    rw [List.length_take]
+    dsimp only [pre]
+    rw [List.length_append, List.length_replicate]
+    omega
+  have hmid_len : (pre.take destAddr ++ src.data.toList).length = destAddr + len := by
+    rw [List.length_append, hpre_len, hsd]
+  by_cases h1 : j < destAddr
+  · rw [ite_eq_right (by omega)]
+    rw [List.getElem?_append_left (by rw [hmid_len]; omega),
+        List.getElem?_append_left (by rw [hpre_len]; omega),
+        List.getElem?_take_of_lt h1]
+    dsimp only [pre]
+    by_cases h2 : j < dest.data.toList.length
+    · rw [List.getElem?_append_left h2]
+    · rw [List.getElem?_append_right (by omega), List.getElem?_replicate,
+          List.getElem?_eq_none (by omega)]
+      split <;> rfl
+  · by_cases h2 : j < destAddr + len
+    · rw [ite_eq_left (by omega)]
+      rw [List.getElem?_append_left (by rw [hmid_len]; omega),
+          List.getElem?_append_right (by rw [hpre_len]; omega), hpre_len]
+    · rw [ite_eq_right (by omega)]
+      rw [List.getElem?_append_right (by rw [hmid_len]; omega), hmid_len, List.getElem?_drop,
+          show destAddr + len + (j - (destAddr + len)) = j from by omega]
+
+/-- Reading byte `k < len` from a padded read at `addr` yields byte `addr + k` of `m`
+(or `0` beyond `m.size`). -/
+theorem readWithPadding_getByte (m : ByteArray) (addr len k : ℕ)
+    (hl64 : len < 2 ^ 64) (hk : k < len) :
+    getByte (m.readWithPadding addr len) k = getByte m (addr + k) := by
+  unfold ByteArray.readWithPadding
+  rw [ite_eq_right (by omega)]
+  dsimp only
+  rw [readWithoutPadding_eq_extract]
+  unfold getByte
+  rw [ByteArray.data_append]
+  dsimp only
+  rw [Array.getElem?_append]
+  split
+  · rename_i h
+    rw [Array.size_extract] at h
+    rw [Array.getElem?_extract, ite_eq_left h]
+  · rename_i h
+    rw [Array.size_extract] at h
+    rw [Array.getElem?_replicate, Array.getElem?_eq_none (by omega)]
+    split <;> rfl
+
+/-- Two memories that agree on every byte in `[addr, addr + len)` produce equal
+padded reads of that span. -/
+theorem readWithPadding_congr (m₁ m₂ : ByteArray) (addr len : ℕ) (hl64 : len < 2 ^ 64)
+    (h : ∀ k < len, getByte m₁ (addr + k) = getByte m₂ (addr + k)) :
+    m₁.readWithPadding addr len = m₂.readWithPadding addr len := by
+  have h₁ : (m₁.readWithPadding addr len).size = len := readWithPadding_size m₁ addr len hl64
+  have h₂ : (m₂.readWithPadding addr len).size = len := readWithPadding_size m₂ addr len hl64
+  refine ByteArray.ext_getElem (by omega) fun k hk₁ hk₂ => ?_
+  have hk : k < len := by omega
+  have heq := h k hk
+  rw [← readWithPadding_getByte m₁ addr len k hl64 hk,
+      ← readWithPadding_getByte m₂ addr len k hl64 hk] at heq
+  unfold getByte at heq
+  have hk₁' : k < (m₁.readWithPadding addr len).data.size := by rwa [ByteArray.size_data]
+  have hk₂' : k < (m₂.readWithPadding addr len).data.size := by rwa [ByteArray.size_data]
+  rw [Array.getElem?_eq_getElem hk₁', Array.getElem?_eq_getElem hk₂'] at heq
+  simpa only [Option.getD_some, ByteArray.getElem_eq_getElem_data] using heq
+
 /-! ## Read-over-write
 
 The three cases of a read against a write: the read span is the written span, or
@@ -319,26 +434,34 @@ theorem readWithPadding_write_self_of_pad (src dest : ByteArray) (destAddr len :
   · exact readWithPadding_write_self src dest destAddr len hlen hlen64 hsrc (by omega)
   · exact readWithPadding_write_self_of_grows src dest destAddr len hlen hlen64 hsrc h hpad
 
+/-- **Frame, below (arbitrary destination size).** A read entirely below the written
+span is unaffected, whether or not the write fits inside `dest`. -/
+theorem readWithPadding_write_of_le_uncond (src dest : ByteArray) (destAddr len a l : ℕ)
+    (hlen : 0 < len) (hsrc : src.size = len)
+    (hl64 : l < 2 ^ 64) (hbelow : a + l ≤ destAddr) :
+    (ByteArray.write src 0 dest destAddr len).readWithPadding a l
+      = dest.readWithPadding a l := by
+  refine readWithPadding_congr _ _ a l hl64 fun k hk => ?_
+  rw [write_getByte src dest destAddr len (a + k) hlen hsrc, ite_eq_right (by omega)]
+
+/-- **Frame, above (arbitrary destination size).** A read entirely above the written
+span is unaffected, whether or not the write or read fits inside `dest`. -/
+theorem readWithPadding_write_of_ge_uncond (src dest : ByteArray) (destAddr len a l : ℕ)
+    (hlen : 0 < len) (hsrc : src.size = len)
+    (hl64 : l < 2 ^ 64) (habove : destAddr + len ≤ a) :
+    (ByteArray.write src 0 dest destAddr len).readWithPadding a l
+      = dest.readWithPadding a l := by
+  refine readWithPadding_congr _ _ a l hl64 fun k hk => ?_
+  rw [write_getByte src dest destAddr len (a + k) hlen hsrc, ite_eq_right (by omega)]
+
 /-- **Frame, below.** A read entirely below the written span is unaffected. -/
 theorem readWithPadding_write_of_le (src dest : ByteArray) (destAddr len a l : ℕ)
     (hlen : 0 < len) (hsrc : src.size = len) (hfit : destAddr + len ≤ dest.size)
     (hl : 0 < l) (hl64 : l < 2 ^ 64) (hbelow : a + l ≤ destAddr) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding a l
       = dest.readWithPadding a l := by
-  rw [readWithPadding_eq_extract _ _ _ hl hl64
-        (by rw [size_write_of_fits src dest destAddr len hlen hsrc hfit]; omega),
-      readWithPadding_eq_extract _ _ _ hl hl64 (by omega),
-      write_eq_of_fits src dest destAddr len hlen hsrc hfit]
-  have hA : (dest.data.extract 0 destAddr).size = destAddr := by
-    simp only [Array.size_extract, ByteArray.size_data]
-    omega
-  ext1
-  simp only [ByteArray.data_extract]
-  rw [Array.extract_append_of_le _ _ _ _ _ (by omega)]
-  apply Array.ext'
-  simp only [Array.toList_extract, List.extract_eq_take_drop, List.drop_zero]
-  rw [Nat.sub_zero, List.drop_take, List.take_take,
-      show min (a + l - a) (destAddr - a) = a + l - a from by omega]
+  have _ := hfit; have _ := hl
+  exact readWithPadding_write_of_le_uncond src dest destAddr len a l hlen hsrc hl64 hbelow
 
 /-- **Frame, above.** A read entirely above the written span is unaffected. -/
 theorem readWithPadding_write_of_ge (src dest : ByteArray) (destAddr len a l : ℕ)
@@ -347,24 +470,8 @@ theorem readWithPadding_write_of_ge (src dest : ByteArray) (destAddr len a l : �
     (hend : a + l ≤ dest.size) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding a l
       = dest.readWithPadding a l := by
-  rw [readWithPadding_eq_extract _ _ _ hl hl64
-        (by rw [size_write_of_fits src dest destAddr len hlen hsrc hfit]; omega),
-      readWithPadding_eq_extract _ _ _ hl hl64 hend,
-      write_eq_of_fits src dest destAddr len hlen hsrc hfit]
-  have hA : (dest.data.extract 0 destAddr).size = destAddr := by
-    simp only [Array.size_extract, ByteArray.size_data]
-    omega
-  have hB : src.data.size = len := by simpa using hsrc
-  ext1
-  simp only [ByteArray.data_extract]
-  rw [Array.extract_append_of_ge _ _ _ _ _ (by omega) (by omega), hA, hB]
-  apply Array.ext'
-  simp only [Array.toList_extract, List.extract_eq_take_drop]
-  rw [show a + l - (destAddr + len) - (a - (destAddr + len)) = l from by omega,
-      show a + l - a = l from by omega, List.drop_take, List.drop_drop,
-      show destAddr + len + (a - (destAddr + len)) = a from by omega,
-      List.take_take,
-      show min l (dest.size - (destAddr + len) - (a - (destAddr + len))) = l from by omega]
+  have _ := hfit; have _ := hl; have _ := hend
+  exact readWithPadding_write_of_ge_uncond src dest destAddr len a l hlen hsrc hl64 habove
 
 end ByteArray
 
@@ -389,7 +496,7 @@ Nothing here unfolds the private `toBytes'`: the padding structure comes from
 theorem UInt256.toList_data_toByteArray (v : UInt256) :
     (UInt256.toByteArray v).data.toList = toBeBytesFixed v.toNat 32 := by
   have hlt : v.toNat < 256 ^ 32 := by
-    rw [show (256 : ℕ) ^ 32 = UInt256.size from by norm_num [UInt256.size]]
+    rw [show (256 : ℕ) ^ 32 = UInt256.size from by decide]
     exact v.val.isLt
   rw [toBeBytesFixed_eq_zeroPad v.toNat 32 hlt, UInt256.toByteArray_data_toList]
 
@@ -433,7 +540,7 @@ theorem readWithPadding_memory_mstore8 (μ : MachineState) (spos sval : UInt256)
     (μ.mstore8 spos sval).memory.readWithPadding spos.toNat 1
       = ⟨#[UInt8.ofNat sval.toNat]⟩ := by
   show (ByteArray.write ⟨#[UInt8.ofNat sval.toNat]⟩ 0 μ.memory spos.toNat 1).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) (by norm_num) rfl hfit
+  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) (by decide) rfl hfit
 
 /-- An in-bounds `MSTORE8` does not resize memory. -/
 theorem size_memory_mstore8 (μ : MachineState) (spos sval : UInt256)
@@ -447,7 +554,7 @@ theorem readWithPadding_memory_mstore (μ : MachineState) (spos sval : UInt256)
     (hfit : spos.toNat + 32 ≤ μ.memory.size) :
     (μ.mstore spos sval).memory.readWithPadding spos.toNat 32 = sval.toByteArray := by
   show (ByteArray.write sval.toByteArray 0 μ.memory spos.toNat 32).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) (by norm_num)
+  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) (by decide)
     (UInt256.size_toByteArray sval) hfit
 
 /-- An in-bounds `MSTORE` does not resize memory. -/
@@ -503,15 +610,15 @@ theorem readWithPadding_memory_mstore8_of_le (μ : MachineState) (spos sval : UI
     (μ.mstore8 spos sval).memory.readWithPadding spos.toNat 1
       = ⟨#[UInt8.ofNat sval.toNat]⟩ := by
   show (ByteArray.write ⟨#[UInt8.ofNat sval.toNat]⟩ 0 μ.memory spos.toNat 1).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) (by norm_num) rfl
-    (by rw [show spos.toNat - μ.memory.size = 0 from by omega]; positivity)
+  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) (by decide) rfl
+    (by rw [show spos.toNat - μ.memory.size = 0 from by omega]; exact Nat.two_pow_pos _)
 
 /-- **Reading back an `MSTORE`d word without knowing how big memory was.** -/
 theorem readWithPadding_memory_mstore_of_pad (μ : MachineState) (spos sval : UInt256)
     (hpad : spos.toNat - μ.memory.size < 2 ^ System.Platform.numBits) :
     (μ.mstore spos sval).memory.readWithPadding spos.toNat 32 = sval.toByteArray := by
   show (ByteArray.write sval.toByteArray 0 μ.memory spos.toNat 32).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) (by norm_num)
+  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) (by decide)
     (UInt256.size_toByteArray sval) hpad
 
 /-- **Reading back an `MSTORE`d word, no padding parameter.** A store starting at
@@ -521,7 +628,7 @@ theorem readWithPadding_memory_mstore_of_le (μ : MachineState) (spos sval : UIn
     (hstart : spos.toNat ≤ μ.memory.size) :
     (μ.mstore spos sval).memory.readWithPadding spos.toNat 32 = sval.toByteArray :=
   readWithPadding_memory_mstore_of_pad μ spos sval
-    (by rw [show spos.toNat - μ.memory.size = 0 from by omega]; positivity)
+    (by rw [show spos.toNat - μ.memory.size = 0 from by omega]; exact Nat.two_pow_pos _)
 
 /-! ## The `RETURN` bridge
 
@@ -605,3 +712,28 @@ theorem map_toNat_get!_H_return_evmReturn_mstore_zero (μ : MachineState) (sval 
 end MachineState
 
 end EvmYul
+
+namespace EvmYul.EVM.Proof
+
+/-- Zero-padded memory slice `[offset, offset + size)`. -/
+def paddedBytes (memory : ByteArray) (offset size : ℕ) : ByteArray :=
+  ⟨memory.data.extract offset (offset + size) ++ Array.replicate (size - (memory.size - offset)) 0⟩
+
+/-- `ByteArray.readWithPadding` agrees with `paddedBytes` for every `size < 2 ^ 64`. -/
+theorem read_paddedBytes (memory : ByteArray) (offset size : ℕ) (h64 : size < 2 ^ 64) :
+    memory.readWithPadding offset size = paddedBytes memory offset size := by
+  unfold ByteArray.readWithPadding paddedBytes
+  rw [ite_eq_right (by omega)]
+  dsimp only
+  rw [ByteArray.readWithoutPadding_eq_extract]
+  ext1
+  rw [ByteArray.data_append]
+  dsimp only
+  have hsz : (⟨memory.data.extract offset (offset + size)⟩ : ByteArray).size
+      = min (offset + size) memory.size - offset := by
+    show (memory.data.extract offset (offset + size)).size = _
+    rw [Array.size_extract, ByteArray.size_data]
+  rw [hsz, show size - (min (offset + size) memory.size - offset) = size - (memory.size - offset)
+    from by omega]
+
+end EvmYul.EVM.Proof

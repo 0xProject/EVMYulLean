@@ -30,6 +30,7 @@ structure ExecutionEnv (τ : OperationType) where
   depth     : ℕ
   perm      : Bool
   blobVersionedHashes : List ByteArray
+  chainId   : UInt256 := ⟨1⟩
   deriving BEq, Inhabited, Repr
 
 def prevRandao {τ} (e : ExecutionEnv τ) : UInt256 :=

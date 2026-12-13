@@ -1,5 +1,6 @@
 import EvmYul.SpongeHash.Keccak256Proof
 import EvmYul.MachineStateOps
+import EvmYul.EVM.Proof.Memory
 
 /-!
 # Pure Keccak-256 Specification & FIPS 202 Equivalence
@@ -82,6 +83,21 @@ theorem keccak256MemorySlice_eq_machineState (m : MachineState) (offset size : U
       UInt256.ofNat (fromByteArrayBigEndian (keccak256MemorySlice m.memory offset.toNat size.toNat)) := by
   unfold MachineState.keccak256 keccak256MemorySlice evalKeccak256SliceWith
   rw [extractKeccakMemorySlice_eq_readWithPadding]
+
+/-- `MachineState.keccak256` hashes `EvmYul.EVM.Proof.paddedBytes` and updates `activeWords`
+    via `MachineState.M`. -/
+theorem machine_keccak256_result (state : MachineState) (offset size : UInt256)
+    (h64 : size.toNat < 2 ^ 64) :
+    state.keccak256 offset size =
+      (UInt256.ofNat (fromByteArrayBigEndian
+        (EvmYul.SpongeHash.Keccak256.keccak256
+          (EvmYul.EVM.Proof.paddedBytes state.memory offset.toNat size.toNat))),
+       { state with
+           activeWords := UInt256.ofNat
+             (MachineState.M state.activeWords.toNat offset.toNat size.toNat) }) := by
+  unfold MachineState.keccak256
+  dsimp only
+  rw [EvmYul.EVM.Proof.read_paddedBytes state.memory offset.toNat size.toNat h64]
 
 /-! ## Concrete Keccak-256 test vectors (verified by kernel `rfl`) -/
 

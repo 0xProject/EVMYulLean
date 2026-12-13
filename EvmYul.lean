@@ -11,13 +11,13 @@ import EvmYul.UInt256
 import EvmYul.Wheels
 import EvmYul.EllipticCurves
 import EvmYul.PerformIO
+import EvmYul.Python
+import EvmYul.PurePrecompiles
 
-import EvmYul.SHA256
 import EvmYul.RIP160
 import EvmYul.BN_ADD
 import EvmYul.BN_MUL
 import EvmYul.SNARKV
-import EvmYul.BLAKE2_F
 
 import EvmYul.Data.Stack
 
@@ -38,6 +38,8 @@ import EvmYul.EVM.Proof.Interpreter
 import EvmYul.EVM.Proof.Memory
 import EvmYul.EVM.Proof.MemoryStep
 import EvmYul.EVM.Proof.Observation
+import EvmYul.EVM.Proof.Fuel
+import EvmYul.EVM.Proof.GasTermination
 
 import EvmYul.Maps.AccountMap
 import EvmYul.Maps.ByteMap
@@ -62,9 +64,11 @@ import EvmYul.Yul.Interpreter
 import EvmYul.Yul.MachineState
 import EvmYul.Yul.MessageCallCombinator
 import EvmYul.Yul.PrimOps
+import EvmYul.Yul.ScopingEquiv
 import EvmYul.Yul.SizeLemmas
 import EvmYul.Yul.State
 import EvmYul.Yul.StateOps
+import EvmYul.Yul.WellScoped
 import EvmYul.Yul.Wheels
 import EvmYul.Yul.YulNotation
 

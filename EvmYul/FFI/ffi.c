@@ -10,11 +10,12 @@
 #define BLAKE2B_COMPRESS_SIZE 8
 
 extern lean_obj_res sha256(b_lean_obj_arg input, size_t len) {
+  size_t input_size = lean_sarray_size(input);
+  if (len > input_size) len = input_size;
   uint8_t hash[SHA256_OUTPUT_SIZE];
   calc_sha_256(hash, lean_sarray_cptr(input), len);
-  lean_obj_res res = lean_mk_empty_byte_array(lean_box(SHA256_OUTPUT_SIZE));
-  for (int i = 0; i < SHA256_OUTPUT_SIZE; ++i)
-    lean_byte_array_push(res, hash[i]);
+  lean_obj_res res = lean_alloc_sarray(1, SHA256_OUTPUT_SIZE, SHA256_OUTPUT_SIZE);
+  memcpy(lean_sarray_cptr(res), hash, SHA256_OUTPUT_SIZE);
   return res;
 }
 
@@ -90,15 +91,17 @@ static void blake2b_compress_any(
     h[i] ^= v[i] ^ v[i + 8];
 }
 
-extern lean_obj_arg blake2compressb64(b_lean_obj_arg input) {
+extern lean_obj_res blake2compressb64(b_lean_obj_arg input) {
+  if (lean_sarray_size(input) != 213) return lean_alloc_sarray(1, 0, 0);
+
   uint8_t* in = lean_sarray_cptr(input);
-  
+
   // [0; 3] (4 bytes) - big endian, 4 bytes
-  uint32_t rounds = (in[3] << 0 * 8) | (in[2] << 1 * 8) |
-                    (in[1] << 2 * 8) | ((uint32_t)in[0] << 3 * 8);
+  uint32_t rounds = ((uint32_t)in[3] << 0 * 8) | ((uint32_t)in[2] << 1 * 8) |
+                    ((uint32_t)in[1] << 2 * 8) | ((uint32_t)in[0] << 3 * 8);
   in += 4;
 
-  // [4; 67] (64 bytes) - small endian, 8 bytes, 8 times
+  // [4; 67] (64 bytes) - little endian, 8 bytes, 8 times
   uint64_t h[8];
   for (int i = 0; i < 8; ++i) {
     h[i] = ((uint64_t)in[0] << (0 * 8)) | ((uint64_t)in[1] << (1 * 8)) |
@@ -107,8 +110,8 @@ extern lean_obj_arg blake2compressb64(b_lean_obj_arg input) {
            ((uint64_t)in[6] << (6 * 8)) | ((uint64_t)in[7] << (7 * 8));
     in += sizeof(uint64_t);
   }
-  
-  // [68; 195] (128 bytes) - small endian, 8 bytes, 16 times
+
+  // [68; 195] (128 bytes) - little endian, 8 bytes, 16 times
   uint64_t m[16];
   for (int i = 0; i < 16; ++i) {
     m[i] = ((uint64_t)in[0] << (0 * 8)) | ((uint64_t)in[1] << (1 * 8)) |
@@ -118,7 +121,7 @@ extern lean_obj_arg blake2compressb64(b_lean_obj_arg input) {
     in += sizeof(uint64_t);
   }
 
-  // [196; 211] (16 bytes) - small endian, 8 bytes, 2 times
+  // [196; 211] (16 bytes) - little endian, 8 bytes, 2 times
   uint64_t t[2];
   for (int i = 0; i < 2; ++i) {
     t[i] = ((uint64_t)in[0] << (0 * 8)) | ((uint64_t)in[1] << (1 * 8)) |
@@ -128,22 +131,18 @@ extern lean_obj_arg blake2compressb64(b_lean_obj_arg input) {
     in += sizeof(uint64_t);
   }
 
-  // [212; 212] (1 bytes) - 0 is false, 1 is true
+  // [212; 212] (1 byte) - 0 is false, 1 is true
   bool f = *in;
 
   blake2b_compress_any(rounds, h, m, t, f);
 
-  lean_obj_res res = lean_mk_empty_byte_array(lean_box(BLAKE2B_COMPRESS_SIZE * sizeof(uint64_t)));
+  lean_obj_res res = lean_alloc_sarray(1, 64, 64);
+  uint8_t* out = lean_sarray_cptr(res);
+  for (int i = 0; i < BLAKE2B_COMPRESS_SIZE; ++i) {
+    for (int j = 0; j < 8; ++j) {
+      out[8 * i + j] = (uint8_t)((h[i] >> (8 * j)) & 0xFF);
+    }
+  }
 
-  for (int i = 0; i < BLAKE2B_COMPRESS_SIZE * sizeof(uint64_t); ++i)
-    lean_byte_array_push(res, *(((uint8_t*)h) + i));
-
-  return res;
-}
-
-extern lean_obj_arg memset_zero(size_t n) {
-  lean_object* res = lean_alloc_sarray(1, n, n);
-  uint8_t* it = lean_sarray_cptr(res);
-  memset(it, 0, n);
   return res;
 }

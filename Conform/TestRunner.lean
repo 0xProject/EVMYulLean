@@ -11,7 +11,6 @@ import EvmYul.Maps.AccountMap
 import EvmYul.SpongeHash.Keccak256
 
 import EvmYul.Pretty
-import EvmYul.Wheels
 
 import Conform.Exception
 import Conform.Model
@@ -20,6 +19,8 @@ import Conform.TestParser
 namespace EvmYul
 
 namespace Conform
+
+private def conformChainId : ℕ := 1
 
 def VerySlowTests : Array String := #[]
 
@@ -118,9 +119,10 @@ def executeTransaction
   (sender : AccountAddress)
   (s : EVM.State)
   (header : BlockHeader)
+  (fork : EVM.Fork := .Cancun)
   : Except EVM.Exception EVM.State
 := do
-  let _fuel : ℕ := s.accountMap.get? sender |>.elim ⟨0⟩ (·.balance) |>.toNat
+  let _fuel : ℕ := transaction.base.gasLimit.toNat + 5
 
   let (ypState, substate, statusCode, totalGasUsed) ←
     EVM.Υ _fuel
@@ -131,8 +133,8 @@ def executeTransaction
       s.blocks
       transaction
       sender
-
-  -- as EIP 4788 (https://eips.ethereum.org/EIPS/eip-4788).
+      (chainId := UInt256.ofNat conformChainId)
+      (fork := fork)
 
   let result : EVM.State :=
     { s with
@@ -187,6 +189,8 @@ def validateHeaderBeforeTransactions
       ∨ header.gasLimit ≤ P_Hₗ - P_Hₗ / 1024
   then
     throw <| .BlockException .INVALID_GASLIMIT
+  if header.gasUsed > header.gasLimit then
+    throw <| .BlockException .GAS_USED_OVERFLOW
   if header.baseFeePerGas ≠ expectedBaseFeePerGas then
     throw <| .BlockException .INVALID_BASEFEE_PER_GAS
   if calcExcessBlobGas parent.blockHeader != header.excessBlobGas then
@@ -200,8 +204,21 @@ def validateTransaction
   (totalGasUsedInBlock : ℕ)
   (T : Transaction)
   (fork : EVM.Fork := .Cancun)
+  (blobGasUsedInBlock : ℕ := 0)
   : Except EVM.Exception AccountAddress
 := do
+  match T with
+  | .setCode st =>
+    if !fork.hasEIP7702 then
+      throw <| .TransactionException .TYPE_4_TX_PRE_FORK
+    if T.base.recipient = none then
+      throw <| .TransactionException .TYPE_4_TX_CONTRACT_CREATION
+    if st.authorizationList.isEmpty then
+      throw <| .TransactionException .TYPE_4_EMPTY_AUTHORIZATION_LIST
+    if st.authorizationList.any (fun a => !a.hasValidFormat) then
+      throw <| .TransactionException .TYPE_4_INVALID_AUTHORIZATION_FORMAT
+  | _ => pure ()
+
   let H_f := header.baseFeePerGas
   if T.base.gasLimit.toNat + totalGasUsedInBlock > header.gasLimit then
     throw <| .TransactionException .GAS_ALLOWANCE_EXCEEDED
@@ -216,7 +233,7 @@ def validateTransaction
       See the 7th test for intrinsic validity, Yellow Paper, Chapter 7
     -/
     match T with
-      | .dynamic t | .blob t => t.maxFeePerGas
+      | .dynamic t | .blob t | .setCode t => t.maxFeePerGas
       | .legacy t | .access t => t.gasPrice
   if H_f > maxFeePerGas.toNat then
     throw <| .TransactionException .INSUFFICIENT_MAX_FEE_PER_GAS
@@ -228,13 +245,22 @@ def validateTransaction
     | .dynamic t =>
       if t.maxPriorityFeePerGas > t.maxFeePerGas then
         throw <| .TransactionException .PRIORITY_GREATER_THAN_MAX_FEE_PER_GAS
+    | .setCode st =>
+      if st.maxPriorityFeePerGas > st.maxFeePerGas then
+        throw <| .TransactionException .PRIORITY_GREATER_THAN_MAX_FEE_PER_GAS
     | .blob bt => do
       if T.base.recipient = none then
         throw <| .TransactionException .TYPE_3_TX_CONTRACT_CREATION
+      if bt.maxPriorityFeePerGas > bt.maxFeePerGas then
+        throw <| .TransactionException .PRIORITY_GREATER_THAN_MAX_FEE_PER_GAS
       if bt.maxFeePerBlobGas.toNat < header.getBlobGasprice then
         .error (.TransactionException .INSUFFICIENT_MAX_FEE_PER_BLOB_GAS)
-      if bt.blobVersionedHashes.length > 6 then
+      let maxBlobGas := maxBlobGasPerBlock fork.hasEIP7702
+      let txBlobGas := bt.blobVersionedHashes.length * GAS_PER_BLOB
+      if txBlobGas > maxBlobGas then
         throw <| .TransactionException .TYPE_3_TX_BLOB_COUNT_EXCEEDED
+      if blobGasUsedInBlock + txBlobGas > maxBlobGas then
+        throw <| .TransactionException .TYPE_3_TX_MAX_BLOB_GAS_ALLOWANCE_EXCEEDED
       if bt.blobVersionedHashes.length = 0 then
         throw <| .TransactionException .TYPE_3_TX_ZERO_BLOBS
       if bt.blobVersionedHashes.any (λ h ↦ h[0]? != .some VERSIONED_HASH_VERSION_KZG) then
@@ -266,7 +292,7 @@ def validateTransaction
             (w - 35) % 2
           else
             w
-      | .access t | .dynamic t | .blob t => t.yParity.toNat
+      | .access t | .dynamic t | .blob t | .setCode t => t.yParity.toNat
   if v ∉ [0, 1] then throw <| .TransactionException .INVALID_SIGNATURE_VRS
 
   let h_T := -- (318)
@@ -285,28 +311,28 @@ def validateTransaction
   let (senderCode, senderNonce, senderBalance) :=
     match σ.get? S_T with
       | some sender => (sender.code, sender.nonce, sender.balance)
-      | none =>
-        dbg_trace s!"could not find sender {EvmYul.toHex S_T.toByteArray}"
-        (.empty, ⟨0⟩, ⟨0⟩)
+      | none => (.empty, ⟨0⟩, ⟨0⟩)
 
-  if senderCode ≠ .empty then throw <| .TransactionException .SENDER_NOT_EOA
+  if !senderCode.isEmpty && !(fork.hasEIP7702 && isDelegationDesignationCode senderCode) then
+    throw <| .TransactionException .SENDER_NOT_EOA
   if T.base.nonce < senderNonce then
     throw <| .TransactionException .NONCE_MISMATCH_TOO_LOW
   if T.base.nonce > senderNonce then
     throw <| .TransactionException .NONCE_MISMATCH_TOO_HIGH
-  let v₀ ← do
+  let v₀ : ℕ ← do
     match T with
       | .legacy t | .access t =>
         if t.gasLimit.toNat * t.gasPrice.toNat > 2^256 then
           throw <| .TransactionException .GASLIMIT_PRICE_PRODUCT_OVERFLOW
-        pure <| t.gasLimit * t.gasPrice + t.value
-      | .dynamic t => pure <|  t.gasLimit * t.maxFeePerGas + t.value
+        pure <| t.gasLimit.toNat * t.gasPrice.toNat + t.value.toNat
+      | .dynamic t | .setCode t =>
+        pure <| t.gasLimit.toNat * t.maxFeePerGas.toNat + t.value.toNat
       | .blob t =>
         pure <|
-          t.gasLimit * t.maxFeePerGas
-          + t.value
-          + (UInt256.ofNat (getTotalBlobGas T)) * t.maxFeePerBlobGas
-  if v₀ > senderBalance then
+          t.gasLimit.toNat * t.maxFeePerGas.toNat
+          + t.value.toNat
+          + getTotalBlobGas T * t.maxFeePerBlobGas.toNat
+  if v₀ > senderBalance.toNat then
     throw <| .TransactionException .INSUFFICIENT_ACCOUNT_FUNDS
 
   pure S_T
@@ -317,6 +343,17 @@ def validateTransaction
       | ⟨a, s⟩ => .𝕃 [.𝔹 a.toByteArray, .𝕃 (s.map (.𝔹 ∘ UInt256.toByteArray)).toList]
     let accessEntriesRLP (aEs : List (AccountAddress × Array UInt256)) : 𝕋 :=
       .𝕃 (aEs.map accessEntryRLP)
+    let authorizationTupleRLP (a : AuthorizationTuple) : 𝕋 :=
+      .𝕃
+        [ .𝔹 (BE a.chainId.toNat)
+        , .𝔹 a.address.toByteArray
+        , .𝔹 (BE a.nonce.toNat)
+        , .𝔹 (BE a.yParity.toNat)
+        , .𝔹 (BE (fromByteArrayBigEndian a.r))
+        , .𝔹 (BE (fromByteArrayBigEndian a.s))
+        ]
+    let authorizationListRLP (aLs : List AuthorizationTuple) : 𝕋 :=
+      .𝕃 (aLs.map authorizationTupleRLP)
     match T with
       | /- 0 -/ .legacy t =>
         if t.w.toNat ∈ [27, 28] then
@@ -387,15 +424,29 @@ def validateTransaction
           , .𝔹 (BE t.maxFeePerBlobGas.toNat)
           , .𝕃 (t.blobVersionedHashes.map .𝔹)
           ]
+      | /- 4 -/ .setCode t =>
+        .ok ∘ .𝕃 <|
+          [ .𝔹 (BE t.chainId.toNat)
+          , .𝔹 (BE t.nonce.toNat)
+          , .𝔹 (BE t.maxPriorityFeePerGas.toNat)
+          , .𝔹 (BE t.maxFeePerGas.toNat)
+          , .𝔹 (BE t.gasLimit.toNat)
+          , .𝔹 (t.recipient.option .empty AccountAddress.toByteArray)
+          , .𝔹 (BE t.value.toNat)
+          , .𝔹 t.data
+          , accessEntriesRLP t.accessList
+          , authorizationListRLP t.authorizationList
+          ]
 
 def validateBlock
   (state : EVM.State)
   (parentHeader : BlockHeader)
   (block : DeserializedBlock)
+  (fork : EVM.Fork := .Cancun)
   : Except EVM.Exception Unit
 := do
 
-  let MAX_BLOB_GAS_PER_BLOCK := 786432
+  let MAX_BLOB_GAS_PER_BLOCK := maxBlobGasPerBlock fork.hasEIP7702
   let blobGasUsed ← block.transactions.array.foldlM (init := 0) λ blobSum t ↦ do
     let blobSum := blobSum + getTotalBlobGas t
     if blobSum > MAX_BLOB_GAS_PER_BLOCK then
@@ -458,6 +509,53 @@ def deserializeRawBlock (rawBlock : RawBlock)
   let (blockHash, blockHeader, transactions, withdrawals) ← deserializeBlock rawBlock.rlp
   pure <| .mk blockHash blockHeader transactions withdrawals rawBlock.exception
 
+def runSystemCall
+  (s : EVM.State)
+  (target : AccountAddress)
+  (input : ByteArray)
+  (header : BlockHeader)
+  (fork : EVM.Fork)
+  : EVM.State
+:=
+  let SYSTEM_ADDRESS : AccountAddress :=
+    0xfffffffffffffffffffffffffffffffffffffffe
+  match s.accountMap.get? target with
+  | none => s
+  | some acc =>
+    if acc.code.isEmpty then s
+    else
+      let systemCallGas : ℕ := 30000000
+      let fuel : ℕ := systemCallGas + 5
+      let callResult :=
+        EVM.Θ fuel
+          []
+          .empty
+          s.genesisBlockHeader
+          s.blocks
+          s.accountMap
+          s.accountMap
+          default
+          SYSTEM_ADDRESS
+          SYSTEM_ADDRESS
+          target
+          (.Code acc.code)
+          (UInt256.ofNat systemCallGas)
+          ⟨0⟩
+          ⟨0⟩
+          ⟨0⟩
+          input
+          0
+          header
+          true
+          (chainId := UInt256.ofNat conformChainId)
+          (fork := fork)
+      match callResult with
+      | .ok (_, σ, _, _, true, _) =>
+        let σ' : AccountMap .EVM :=
+          σ.foldl (fun state addr acc => state.insert addr { acc with tstorage := .empty }) ∅
+        { s with accountMap := σ' }
+      | _ => s
+
 /--
 This assumes that the `transactions` are ordered, as they should be in the test suit.
 -/
@@ -466,6 +564,7 @@ def processBlocks
   (blocks : RawBlocks)
   (genesisRLP : ByteArray)
   (fork : EVM.Fork := .Cancun)
+  (network : Option String := none)
   : Except EVM.Exception EVM.State
 := do
   let (genesisHash, genesisBlockHeader, _) ← deserializeBlock genesisRLP
@@ -485,10 +584,14 @@ def processBlocks
       λ accState rawBlock ↦ do
         try
           let block ← deserializeRawBlock rawBlock
+          let blockFork : EVM.Fork :=
+            match network >>= fun net => EVM.Fork.transitionFork? net block.blockHeader.timestamp with
+            | some f => f
+            | none => fork
           let parent ←
             validateHeaderBeforeTransactions accState.blocks block.blockHeader
-          let accState ← processBlock {accState with accountMap := parent.σ} block fork
-          validateBlock accState parent.blockHeader block
+          let accState ← processBlock {accState with accountMap := parent.σ} block blockFork
+          validateBlock accState parent.blockHeader block blockFork
           if ¬block.exception.isEmpty then
             throw <| .MissedExpectedException block.exception
           pure
@@ -502,8 +605,6 @@ def processBlocks
             | .MissedExpectedException _  => throw e
             | _ =>
               if rawBlock.exception.contains (repr e).pretty then
-                -- dbg_trace
-                --   s!"Expected exception: {String.intercalate "|" rawBlock.exception}; got exception: {repr e}"
                 pure accState
               else
                 throw e
@@ -515,61 +616,35 @@ def processBlocks
     (fork : EVM.Fork)
     : Except EVM.Exception EVM.State
   := do
-    -- Beacon call
-    let s ← do
-      let BEACON_ROOTS_ADDRESS : AccountAddress :=
-        0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02
-      let SYSTEM_ADDRESS : AccountAddress :=
-        0xfffffffffffffffffffffffffffffffffffffffe
-      match s₀.accountMap.get? BEACON_ROOTS_ADDRESS with
-        | none => pure s₀
-        | some roots =>
-          let beaconRootsAddressCode := roots.code
-          let _fuel := 2^14
-          -- the call does not count against the block’s gas limit
-          let beaconCallResult :=
-            EVM.Θ _fuel
-              []
-              .empty
-              s₀.genesisBlockHeader
-              s₀.blocks
-              s₀.accountMap
-              s₀.accountMap
-              default
-              SYSTEM_ADDRESS
-              SYSTEM_ADDRESS
-              BEACON_ROOTS_ADDRESS
-              (.Code beaconRootsAddressCode)
-              ⟨30000000⟩
-              ⟨0xe8d4a51000⟩
-              ⟨0⟩
-              ⟨0⟩
-              block.blockHeader.parentBeaconBlockRoot
-              0
-              block.blockHeader
-              true
-          let σ ←
-            match beaconCallResult with
-              | .ok (_, σ, _, _, _ /- can't fail-/, _) => pure σ
-              | .error e => throw <| .ExecutionException e
-          let s := {s₀ with accountMap := σ}
-          pure s
+    let BLOCK_HASH_STORAGE_ADDRESS : AccountAddress :=
+      AccountAddress.ofNat 0x0000F90827F1C53A10CB7A02335B175320002935
+    let BEACON_ROOTS_ADDRESS : AccountAddress :=
+      AccountAddress.ofNat 0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02
+    let s :=
+      if fork.hasEIP7702 then
+        runSystemCall s₀ BLOCK_HASH_STORAGE_ADDRESS block.blockHeader.parentHash.toByteArray block.blockHeader fork
+      else
+        s₀
+    let s :=
+      runSystemCall s BEACON_ROOTS_ADDRESS block.blockHeader.parentBeaconBlockRoot block.blockHeader fork
 
     -- Transactions execution
-    let s ←
+    let (s, _) ←
       block.transactions.array.foldlM
-        (λ s' trans ↦ do
+        (λ (s', blobGasUsedInBlock) trans ↦ do
           let S_T ←
             validateTransaction
               s'.accountMap
-              chainId
+              conformChainId
               block.blockHeader
               s'.totalGasUsedInBlock
               trans
               fork
-          executeTransaction trans S_T s' block.blockHeader
+              blobGasUsedInBlock
+          let s'' ← executeTransaction trans S_T s' block.blockHeader fork
+          pure (s'', blobGasUsedInBlock + getTotalBlobGas trans)
         )
-        {s with totalGasUsedInBlock := 0, transactionReceipts := .empty}
+        ({s with totalGasUsedInBlock := 0, transactionReceipts := .empty}, 0)
 
     -- Withdrawals execution
     let σ := applyWithdrawals s.accountMap block.withdrawals.array
@@ -585,7 +660,7 @@ NB we can throw away the final state if it coincided with the expected one, henc
 def preImpliesPost (entry : TestEntry) (fork : EVM.Fork := .Cancun)
   : Except EVM.Exception (Option (PersistentAccountMap .EVM))
 := do
-    let resultState ← processBlocks entry.pre entry.blocks entry.genesisRLP fork
+    let resultState ← processBlocks entry.pre entry.blocks entry.genesisRLP fork (some entry.network)
     let lastAccountMap :=
       resultState.blocks.findRev? (·.hash == entry.lastblockhash)
       |>.option resultState.accountMap ProcessedBlock.σ
@@ -643,8 +718,21 @@ def processTests (tests : Array TestId) (isTimed : Option Nat := .none) :
                  IO (Array TestId × Array (TestId × TestResult)) := do
   let mut discarded : Array TestId := .empty
   let mut results : Array (TestId × TestResult) := .empty
+  let mut lastFile : Option (System.FilePath × Lean.Json) := .none
   for testId@(path, testName) in tests do
-    let file ← Lean.Json.fromFile path
+    let file ←
+      match lastFile with
+      | .some (p, json) =>
+        if p == path then
+          pure json
+        else
+          let json ← Lean.Json.fromFile path
+          lastFile := .some (path, json)
+          pure json
+      | .none =>
+        let json ← Lean.Json.fromFile path
+        lastFile := .some (path, json)
+        pure json
     let test := Except.mapError Conform.Exception.CannotParse <| file.getObjValAs? TestEntry testName
     match test with
     | .error _ => IO.eprintln s!"Cannot parse: {testId}"

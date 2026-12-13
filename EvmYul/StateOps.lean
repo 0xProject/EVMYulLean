@@ -103,7 +103,7 @@ def difficulty {τ} (self : State τ) : UInt256 :=
 def gasLimit {τ} (self : State τ) : UInt256 :=
   .ofNat self.executionEnv.header.gasLimit
 
-def chainId {τ} (_ : State τ) : UInt256 := .ofNat EvmYul.chainId
+def chainId {τ} (self : State τ) : UInt256 := self.executionEnv.chainId
 
 def selfbalance {τ} (self : State τ) : UInt256 :=
   Std.TreeMap.get? self.accountMap self.executionEnv.codeOwner |>.elim ⟨0⟩ (·.balance)

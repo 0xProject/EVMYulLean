@@ -590,6 +590,21 @@ def parseInstr : UInt8 → Option (Operation .EVM)
   | 0xff => some .SELFDESTRUCT
   | _    => some .INVALID -- `INVALID` behaves just like any other invalid instruction
 
+theorem parseInstr_serializeInstr (o : Operation .EVM) :
+    parseInstr (serializeInstr o) = some o := by
+  cases o with
+  | StopArith a => cases a <;> rfl
+  | CompBit e => cases e <;> rfl
+  | Keccak k => cases k; rfl
+  | Env e => cases e <;> rfl
+  | Block b => cases b <;> rfl
+  | StackMemFlow m => cases m <;> rfl
+  | Push p => cases p <;> rfl
+  | Dup d => cases d <;> rfl
+  | Exchange e => cases e <;> rfl
+  | Log l => cases l <;> rfl
+  | System s => cases s <;> rfl
+
 end EVM
 
 end EvmYul

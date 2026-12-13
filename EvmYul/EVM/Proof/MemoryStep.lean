@@ -169,7 +169,7 @@ theorem le_size_memory_step_MSTORE_of_le (gasCost : ℕ) (pre : State) (s : Stac
     (μ₀ μ₁ : UInt256) (hstart : μ₀.toNat ≤ pre.memory.size) :
     μ₀.toNat + 32 ≤ (mstorePost gasCost pre s μ₀ μ₁).memory.size :=
   le_size_memory_step_MSTORE gasCost pre s μ₀ μ₁
-    (by rw [show μ₀.toNat - pre.memory.size = 0 from by omega]; positivity)
+    (by rw [show μ₀.toNat - pre.memory.size = 0 from by omega]; exact Nat.two_pow_pos _)
 
 /-- **Reading back the word a real `MSTORE` opcode stored.** -/
 theorem readWithPadding_memory_step_MSTORE (gasCost : ℕ) (pre : State) (s : Stack UInt256)
