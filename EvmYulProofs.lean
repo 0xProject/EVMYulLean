@@ -14,6 +14,11 @@ import EvmYul.EVM.Proof.Fuel
 import EvmYul.EVM.Proof.GasTermination
 
 import EvmYul.Yul.ScopingEquiv
+import EvmYul.Yul.Proof.Fuel
+import EvmYul.Yul.Proof.Interpreter
+import EvmYul.Yul.Proof.Rules
+
+import EvmYul.Proof.Tests
 
 import EvmYul.SpongeHash.Keccak256Proof
 
