@@ -121,13 +121,35 @@ example (a : UInt256) (h : a.toNat ≠ 0) :
     (UInt256.clz a).toNat = 255 - Nat.log2 a.toNat := by
   rw [UInt256.clz_toNat, ite_eq_right h]
 
+example (x v : UInt256) :
+    let mask := UInt256.ofNat (2 ^ 256 - 1)
+    let packed := (x.land (mask.shiftLeft 0).lnot).lor (v.shiftLeft 0)
+    ((packed.shiftRight 0).land mask).toNat = v.toNat :=
+  UInt256.bitfield_extract_insert_self (w := 256) (by decide) (by decide) v.toNat_lt_pow256
+
+example (x : UInt256) :
+    let packed := (x.land ((UInt256.ofNat 0).shiftLeft 256).lnot).lor ((0 : UInt256).shiftLeft 256)
+    packed.toNat = x.toNat := by
+  have h := UInt256.bitfield_insert_toNat (x := x) (shift := 256) (v := 0)
+    (m := 0) (w := 0) (by decide) (by decide) (by decide)
+  simpa only [Nat.pow_zero, Nat.mod_one, Nat.zero_mul, Nat.sub_zero, Nat.add_zero,
+    show (0 : UInt256).toNat = 0 from rfl] using h
+
 end UInt256Tests
 
 section MemoryTests
 
 open EvmYul
 
--- Unconditional `mstore`, `mstore8`, `mcopy`, `keccak256`, and `MemoryOnlyUpdate`
+example (mem : ByteArray) (start : Nat) :
+    (mem.readWithPadding start (2 ^ 64)).getByte (2 ^ 64 - 1) =
+      mem.getByte (start + (2 ^ 64 - 1)) :=
+  ByteArray.readWithPadding_getByte _ _ _ _ (by decide)
+
+example (m : MachineState) (a v : UInt256) :
+    (m.mstore a v).memory.readWithPadding (a.toNat + 28) 4 = v.toByteArray.extract 28 32 :=
+  MachineState.readWithPadding_mstore_slice m a v 28 4 (by decide)
+
 example (m : MachineState) (a v : UInt256) :
     (m.mstore a v).memory.readWithPadding a.toNat 32 = v.toByteArray :=
   MachineState.readWithPadding_memory_mstore m a v
