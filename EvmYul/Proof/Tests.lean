@@ -136,17 +136,15 @@ example (m : MachineState) (a v : UInt256) :
     (m.mstore8 a v).memory.readWithPadding a.toNat 1 = ⟨#[UInt8.ofNat v.toNat]⟩ :=
   MachineState.readWithPadding_memory_mstore8 m a v
 
-example (m : MachineState) (a v : UInt256)
-    (hbound : MachineState.M m.activeWords.toNat a.toNat 32 < 2 ^ 256) :
+example (m : MachineState) (a v : UInt256) :
     (m.mstore a v).lookupMemory a = v :=
-  MachineState.lookupMemory_mstore_self m a v hbound
+  MachineState.lookupMemory_mstore_self m a v
 
 example (m : MachineState) (a v b : UInt256)
     (h : a.toNat + 32 ≤ b.toNat ∨ b.toNat + 32 ≤ a.toNat)
-    (hsize : m.memory.size ≤ m.activeWords.toNat * 32)
-    (hbound : MachineState.M m.activeWords.toNat a.toNat 32 < 2 ^ 256) :
+    (hsize : m.memory.size ≤ m.activeWords.toNat * 32) :
     (m.mstore a v).lookupMemory b = m.lookupMemory b :=
-  MachineState.lookupMemory_mstore_of_disjoint m a v b h hsize hbound
+  MachineState.lookupMemory_mstore_of_disjoint m a v b h hsize
 
 example (m : MachineState) (a₁ v₁ a₂ v₂ : UInt256)
     (h : a₁.toNat + 32 ≤ a₂.toNat ∨ a₂.toNat + 32 ≤ a₁.toNat) :
@@ -168,10 +166,9 @@ example (m : MachineState) (dst src len : UInt256) (addr len' : Nat)
   MachineState.readWithPadding_mcopy_of_disjoint m dst src len (Or.inr hdisj)
 
 example (m : MachineState) (offset size b : UInt256)
-    (hsize : m.memory.size ≤ m.activeWords.toNat * 32)
-    (hbound : MachineState.M m.activeWords.toNat offset.toNat size.toNat < 2 ^ 256) :
+    (hsize : m.memory.size ≤ m.activeWords.toNat * 32) :
     (m.keccak256 offset size).2.lookupMemory b = m.lookupMemory b :=
-  MachineState.lookupMemory_keccak256 m offset size b hsize hbound
+  MachineState.lookupMemory_keccak256 m offset size b hsize
 
 example (m : MachineState) (a v d dst src len off sz : UInt256) :
     MemoryOnlyUpdate m

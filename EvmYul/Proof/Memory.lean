@@ -19,10 +19,6 @@ set_option autoImplicit false
 
 namespace ByteArray
 
-@[simp] theorem self_append_empty (b : ByteArray) : b ++ ByteArray.empty = b := by ext1; simp
-
-@[simp] theorem empty_append_self (b : ByteArray) : ByteArray.empty ++ b = b := by ext1; simp
-
 /-! ## Splicing -/
 
 /-- The middle summand of a three-way append is exactly what sits at its offset. -/
@@ -506,18 +502,18 @@ theorem M_le_of_bound {limitWords s f l : Nat} (hs : s ≤ limitWords)
     change max s ((f + (l' + 1) + 31) / 32) ≤ limitWords
     omega
 
+/-- The end address can exceed one word. Its length in units of 32 bytes still fits. -/
+theorem M_lt_word_size {s f l : Nat} (hs : s < 2 ^ 256) (hf : f < 2 ^ 256)
+    (hl : l < 2 ^ 256) : MachineState.M s f l < 2 ^ 256 := by
+  exact Nat.lt_of_le_of_lt (M_le_of_bound (limitWords := 2 ^ 256 - 1) (by omega)
+    (fun _ => by omega)) (by decide)
+
 theorem M_mul_32_le_of_bound {limit s f l : Nat} (hdiv : limit % 32 = 0)
     (hs : s * 32 ≤ limit) (hfl : l ≠ 0 → f + l ≤ limit) :
     MachineState.M s f l * 32 ≤ limit := by
-  cases l with
-  | zero => exact hs
-  | succ l' =>
-    have hfl' := hfl (Nat.succ_ne_zero l')
-    change max s ((f + (l' + 1) + 31) / 32) * 32 ≤ limit
-    have hmul : (f + (l' + 1) + 31) / 32 * 32 ≤ limit := by omega
-    by_cases h : s ≤ (f + (l' + 1) + 31) / 32
-    · rw [Nat.max_eq_right h]; exact hmul
-    · rw [Nat.max_eq_left (by omega)]; exact hs
+  have h := M_le_of_bound (s := s) (f := f) (l := l) (limitWords := limit / 32)
+    (by omega) (fun hl => by have := hfl hl; omega)
+  omega
 
 theorem M_mul_32_le_of_bound_32 {limit s f : Nat} (hdiv : limit % 32 = 0)
     (hs : s * 32 ≤ limit) (hf : f + 32 ≤ limit) :
@@ -760,26 +756,23 @@ theorem size_memory_mcopy (μ : MachineState) (dst src s : UInt256) :
   · rw [ite_eq_right hs]
     exact ByteArray.size_write_general _ _ _ _ _ (Nat.pos_of_ne_zero hs)
 
-theorem mstore_activeWords_toNat (m : MachineState) (a v : UInt256)
-    (hbound : MachineState.M m.activeWords.toNat a.toNat 32 < 2 ^ 256) :
+theorem mstore_activeWords_toNat (m : MachineState) (a v : UInt256) :
     (m.mstore a v).activeWords.toNat = MachineState.M m.activeWords.toNat a.toNat 32 :=
-  UInt256.toNat_ofNat_of_lt hbound
+  UInt256.toNat_ofNat_of_lt (M_lt_word_size m.activeWords.toNat_lt_size a.toNat_lt_size (by decide))
 
 theorem mstore_size_le_active (m : MachineState) (a v : UInt256)
-    (hsize : m.memory.size ≤ m.activeWords.toNat * 32)
-    (hbound : MachineState.M m.activeWords.toNat a.toNat 32 < 2 ^ 256) :
+    (hsize : m.memory.size ≤ m.activeWords.toNat * 32) :
     (m.mstore a v).memory.size ≤ (m.mstore a v).activeWords.toNat * 32 := by
-  rw [size_memory_mstore, mstore_activeWords_toNat m a v hbound]
+  rw [size_memory_mstore, mstore_activeWords_toNat]
   have h1 := M_ge m.activeWords.toNat a.toNat 32
   have h2 := M_mul_32_ge (s := m.activeWords.toNat) (f := a.toNat)
   omega
 
 /-- Read-after-write at the same address via `lookupMemory`. -/
-theorem lookupMemory_mstore_self (m : MachineState) (a v : UInt256)
-    (hbound : MachineState.M m.activeWords.toNat a.toNat 32 < 2 ^ 256) :
+theorem lookupMemory_mstore_self (m : MachineState) (a v : UInt256) :
     (m.mstore a v).lookupMemory a = v := by
   have hmge : a.toNat + 32 ≤ (m.mstore a v).activeWords.toNat * 32 := by
-    rw [mstore_activeWords_toNat m a v hbound]; exact M_mul_32_ge
+    rw [mstore_activeWords_toNat]; exact M_mul_32_ge
   have hsz : a.toNat + 32 ≤ (m.mstore a v).memory.size := le_size_memory_mstore m a v
   have hnot : ¬ (a.toNat ≥ (m.mstore a v).memory.size ∨
       a.toNat ≥ (m.mstore a v).activeWords.toNat * 32) := by omega
@@ -948,10 +941,9 @@ theorem readWithPadding_mstore_two (m : MachineState) (base w₀ w₁ : UInt256)
 /-- Read-after-write at a non-overlapping address. -/
 theorem lookupMemory_mstore_of_disjoint (m : MachineState) (a v b : UInt256)
     (hdisj : a.toNat + 32 ≤ b.toNat ∨ b.toNat + 32 ≤ a.toNat)
-    (hsize : m.memory.size ≤ m.activeWords.toNat * 32)
-    (hbound : MachineState.M m.activeWords.toNat a.toNat 32 < 2 ^ 256) :
+    (hsize : m.memory.size ≤ m.activeWords.toNat * 32) :
     (m.mstore a v).lookupMemory b = m.lookupMemory b :=
-  lookupMemory_eq_of_bytes_eq (mstore_size_le_active m a v hsize hbound) hsize b fun i _ =>
+  lookupMemory_eq_of_bytes_eq (mstore_size_le_active m a v hsize) hsize b fun i _ =>
     memoryByte_mstore_of_outside m a v (b.toNat + i) (by omega)
 
 /-- Two `mstore`s to disjoint 32-byte ranges commute on `.memory`. -/
@@ -1012,12 +1004,12 @@ theorem keccak256_snd_memory (m : MachineState) (offset size : UInt256) :
     (m.keccak256 offset size).2.memory = m.memory :=
   rfl
 
-/-- Hashing a range of memory changes no word of memory provided `activeWords` does not wrap. -/
+/-- Hashing changes no readable word when active memory covers the backing array. -/
 theorem lookupMemory_keccak256 (m : MachineState) (offset size b : UInt256)
-    (hsize : m.memory.size ≤ m.activeWords.toNat * 32)
-    (hbound : MachineState.M m.activeWords.toNat offset.toNat size.toNat < 2 ^ 256) :
+    (hsize : m.memory.size ≤ m.activeWords.toNat * 32) :
     (m.keccak256 offset size).2.lookupMemory b = m.lookupMemory b :=
-  lookupMemory_activeWords_M m offset.toNat size.toNat b hsize hbound
+  lookupMemory_activeWords_M m offset.toNat size.toNat b hsize
+    (M_lt_word_size m.activeWords.toNat_lt_size offset.toNat_lt_size size.toNat_lt_size)
 
 /-- If `m₁` differs from `m₀` only in `memory` and `activeWords`, then
 `(m₁.keccak256 offset size).2` does too. -/
