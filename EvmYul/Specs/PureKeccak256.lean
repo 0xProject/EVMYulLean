@@ -44,7 +44,7 @@ theorem extractKeccakMemorySlice_eq_readWithPadding (mem : ByteArray) (offset si
       · rfl
     change ByteArray.empty = mem.readWithPadding offset 0
     unfold ByteArray.readWithPadding
-    rw [ite_eq_right (by decide : ¬ (0 ≥ 2 ^ 64)), hread]
+    simp only [hread]
     rfl
   · simp [extractKeccakMemorySlice, h]
 

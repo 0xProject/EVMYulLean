@@ -240,16 +240,58 @@ def ByteArray.readWithoutPadding (source : ByteArray) (addr len : ℕ) : ByteArr
 
 private def inf := 2^66
 
-/-- Reads `len` bytes from `addr`, zero-padding on the right, and panics when `len ≥ 2⁶⁴`.
+/-- Reads `len` bytes from `addr`, zero-padding on the right.
 Departure from upstream: pads with `Array.replicate` instead of `ffi.ByteArray.zeroes`, whose
 `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can be `2³²`); see
 `ByteArray.write`. -/
 def ByteArray.readWithPadding (source : ByteArray) (addr len : ℕ) : ByteArray :=
-  if len ≥ 2^64 then
-    panic! s!"ByteArray.readWithPadding: can not handle byte arrays of length {len}"
-  else
-    let read := source.readWithoutPadding addr len
-    read ++ ⟨Array.replicate (len - read.size) 0⟩
+  let read := source.readWithoutPadding addr len
+  read ++ ⟨Array.replicate (len - read.size) 0⟩
+
+theorem ByteArray.readWithPadding_data_toList (mem : ByteArray) (off len : Nat) :
+    (mem.readWithPadding off len).data.toList =
+      (List.range len).map (fun i => mem.data.toList.getD (off + i) 0) := by
+  have hms : mem.data.toList.length = mem.size := Array.length_toList
+  unfold ByteArray.readWithPadding ByteArray.readWithoutPadding
+  by_cases hge : off ≥ mem.size
+  · simp only [hge, ↓reduceIte, ByteArray.data_append, Array.toList_append, Array.toList_replicate]
+    have hsz0 : ByteArray.empty.size = 0 := rfl
+    have hempty : ByteArray.empty.data.toList = [] := rfl
+    rw [hsz0, hempty, List.nil_append, Nat.sub_zero]
+    refine List.ext_getElem (by simp) fun i h₁ h₂ => ?_
+    have hi : i < len := by simpa using h₁
+    simp only [List.getElem_replicate, List.getElem_map, List.getElem_range]
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
+    rfl
+  · simp only [hge, ↓reduceIte, ByteArray.data_append, Array.toList_append, Array.toList_replicate]
+    set rlen := min len (mem.size - off)
+    have htakeLen : ((mem.data.toList.drop off).take rlen).length = rlen := by
+      simp only [List.length_take, List.length_drop, hms]; omega
+    have hsz : (ByteArray.mk ⟨(mem.data.toList.drop off).take rlen⟩).size = rlen := by
+      change ((mem.data.toList.drop off).take rlen).length = rlen
+      exact htakeLen
+    rw [hsz]
+    refine List.ext_getElem (by simp [htakeLen]; omega) fun i h₁ h₂ => ?_
+    have hi : i < len := by simpa using h₂
+    simp only [List.getElem_map, List.getElem_range]
+    by_cases hir : i < rlen
+    · rw [List.getElem_append_left (by omega), List.getElem_take, List.getElem_drop,
+        List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
+      rfl
+    · rw [List.getElem_append_right (by omega), List.getElem_replicate,
+        List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
+      rfl
+
+theorem ByteArray.size_readWithPadding (mem : ByteArray) (off len : Nat) :
+    (mem.readWithPadding off len).size = len := by
+  rw [← ByteArray.size_data, ← Array.length_toList, ByteArray.readWithPadding_data_toList]
+  simp
+
+theorem ByteArray.getElem_readWithPadding (mem : ByteArray) (off len i : Nat) (hi : i < len) :
+    (mem.readWithPadding off len).data[i]'(by simpa [size_readWithPadding] using hi) =
+      mem.data[off + i]?.getD 0 := by
+  rw [← Array.getElem_toList]
+  simp [readWithPadding_data_toList, List.getD_eq_getElem?_getD]
 
 inductive 𝕋 where
   | 𝔹 : ByteArray → 𝕋

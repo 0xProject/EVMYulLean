@@ -246,11 +246,10 @@ theorem size_write (src dest : ByteArray) (destAddr len : ℕ)
 /-- **`readWithPadding` reduced.** An in-bounds read needs no padding and no
 clamping, so it is a plain `extract`. -/
 theorem readWithPadding_eq_extract (source : ByteArray) (addr len : ℕ)
-    (hlen : 0 < len) (hlen64 : len < 2 ^ 64) (hfit : addr + len ≤ source.size) :
+    (hlen : 0 < len) (hfit : addr + len ≤ source.size) :
     source.readWithPadding addr len = source.extract addr (addr + len) := by
   unfold ByteArray.readWithPadding ByteArray.readWithoutPadding
-  rw [ite_eq_right (by omega)]
-  simp only []
+  dsimp only
   rw [ite_eq_right (by omega), show min len (source.size - addr) = len from by omega]
   have hEq : (⟨⟨(source.data.toList.drop addr).take len⟩⟩ : ByteArray) =
       source.extract addr (addr + len) := by
@@ -273,10 +272,10 @@ it lies entirely below it, or entirely above it. -/
 /-- **Read-over-write.** Reading back exactly the span that was written returns
 the source. -/
 theorem readWithPadding_write_self (src dest : ByteArray) (destAddr len : ℕ)
-    (hlen : 0 < len) (hlen64 : len < 2 ^ 64) (hsrc : src.size = len)
+    (hlen : 0 < len) (hsrc : src.size = len)
     (hfit : destAddr + len ≤ dest.size) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding destAddr len = src := by
-  rw [readWithPadding_eq_extract _ _ _ hlen hlen64
+  rw [readWithPadding_eq_extract _ _ _ hlen
         (by rw [size_write_of_fits src dest destAddr len hlen hsrc hfit]; omega),
       write_eq_of_fits src dest destAddr len hlen hsrc hfit]
   have hA : (dest.data.extract 0 destAddr).size = destAddr := by
@@ -290,13 +289,13 @@ theorem readWithPadding_write_self (src dest : ByteArray) (destAddr len : ℕ)
 /-- **Read-over-write, growing case.** Reading back a span that the write had to
 grow memory to hold still returns the source. -/
 theorem readWithPadding_write_self_of_grows (src dest : ByteArray) (destAddr len : ℕ)
-    (hlen : 0 < len) (hlen64 : len < 2 ^ 64) (hsrc : src.size = len)
+    (hlen : 0 < len) (hsrc : src.size = len)
     (hcov : dest.size ≤ destAddr + len)
     (hpad : destAddr - dest.size < 2 ^ System.Platform.numBits) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding destAddr len = src := by
   have hsz := size_write src dest destAddr len hlen hsrc hpad
   have hsd : src.data.size = len := by simpa using hsrc
-  rw [readWithPadding_eq_extract _ _ _ hlen hlen64 (by omega),
+  rw [readWithPadding_eq_extract _ _ _ hlen (by omega),
       write_eq_of_grows src dest destAddr len hlen hsrc hcov hpad]
   have hP : (dest.data.extract 0 destAddr
       ++ Array.replicate (destAddr - dest.size) (0 : UInt8)).size = destAddr := by
@@ -312,22 +311,22 @@ and growing cases: reading back the span that was written returns the source
 whatever `dest.size` was. The fork's `ByteArray.write` has no `USize` length, so
 no proof uses `hpad`; it stays so that the statement matches upstream. -/
 theorem readWithPadding_write_self_of_pad (src dest : ByteArray) (destAddr len : ℕ)
-    (hlen : 0 < len) (hlen64 : len < 2 ^ 64) (hsrc : src.size = len)
+    (hlen : 0 < len) (hsrc : src.size = len)
     (hpad : destAddr - dest.size < 2 ^ System.Platform.numBits) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding destAddr len = src := by
   rcases Nat.lt_or_ge (destAddr + len) dest.size with h | h
-  · exact readWithPadding_write_self src dest destAddr len hlen hlen64 hsrc (by omega)
-  · exact readWithPadding_write_self_of_grows src dest destAddr len hlen hlen64 hsrc h hpad
+  · exact readWithPadding_write_self src dest destAddr len hlen hsrc (by omega)
+  · exact readWithPadding_write_self_of_grows src dest destAddr len hlen hsrc h hpad
 
 /-- **Frame, below.** A read entirely below the written span is unaffected. -/
 theorem readWithPadding_write_of_le (src dest : ByteArray) (destAddr len a l : ℕ)
     (hlen : 0 < len) (hsrc : src.size = len) (hfit : destAddr + len ≤ dest.size)
-    (hl : 0 < l) (hl64 : l < 2 ^ 64) (hbelow : a + l ≤ destAddr) :
+    (hl : 0 < l) (hbelow : a + l ≤ destAddr) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding a l
       = dest.readWithPadding a l := by
-  rw [readWithPadding_eq_extract _ _ _ hl hl64
+  rw [readWithPadding_eq_extract _ _ _ hl
         (by rw [size_write_of_fits src dest destAddr len hlen hsrc hfit]; omega),
-      readWithPadding_eq_extract _ _ _ hl hl64 (by omega),
+      readWithPadding_eq_extract _ _ _ hl (by omega),
       write_eq_of_fits src dest destAddr len hlen hsrc hfit]
   have hA : (dest.data.extract 0 destAddr).size = destAddr := by
     simp only [Array.size_extract, ByteArray.size_data]
@@ -343,13 +342,13 @@ theorem readWithPadding_write_of_le (src dest : ByteArray) (destAddr len a l : �
 /-- **Frame, above.** A read entirely above the written span is unaffected. -/
 theorem readWithPadding_write_of_ge (src dest : ByteArray) (destAddr len a l : ℕ)
     (hlen : 0 < len) (hsrc : src.size = len) (hfit : destAddr + len ≤ dest.size)
-    (hl : 0 < l) (hl64 : l < 2 ^ 64) (habove : destAddr + len ≤ a)
+    (hl : 0 < l) (habove : destAddr + len ≤ a)
     (hend : a + l ≤ dest.size) :
     (ByteArray.write src 0 dest destAddr len).readWithPadding a l
       = dest.readWithPadding a l := by
-  rw [readWithPadding_eq_extract _ _ _ hl hl64
+  rw [readWithPadding_eq_extract _ _ _ hl
         (by rw [size_write_of_fits src dest destAddr len hlen hsrc hfit]; omega),
-      readWithPadding_eq_extract _ _ _ hl hl64 hend,
+      readWithPadding_eq_extract _ _ _ hl hend,
       write_eq_of_fits src dest destAddr len hlen hsrc hfit]
   have hA : (dest.data.extract 0 destAddr).size = destAddr := by
     simp only [Array.size_extract, ByteArray.size_data]
@@ -433,7 +432,7 @@ theorem readWithPadding_memory_mstore8 (μ : MachineState) (spos sval : UInt256)
     (μ.mstore8 spos sval).memory.readWithPadding spos.toNat 1
       = ⟨#[UInt8.ofNat sval.toNat]⟩ := by
   show (ByteArray.write ⟨#[UInt8.ofNat sval.toNat]⟩ 0 μ.memory spos.toNat 1).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) (by norm_num) rfl hfit
+  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) rfl hfit
 
 /-- An in-bounds `MSTORE8` does not resize memory. -/
 theorem size_memory_mstore8 (μ : MachineState) (spos sval : UInt256)
@@ -447,7 +446,7 @@ theorem readWithPadding_memory_mstore (μ : MachineState) (spos sval : UInt256)
     (hfit : spos.toNat + 32 ≤ μ.memory.size) :
     (μ.mstore spos sval).memory.readWithPadding spos.toNat 32 = sval.toByteArray := by
   show (ByteArray.write sval.toByteArray 0 μ.memory spos.toNat 32).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega) (by norm_num)
+  exact ByteArray.readWithPadding_write_self _ _ _ _ (by omega)
     (UInt256.size_toByteArray sval) hfit
 
 /-- An in-bounds `MSTORE` does not resize memory. -/
@@ -503,7 +502,7 @@ theorem readWithPadding_memory_mstore8_of_le (μ : MachineState) (spos sval : UI
     (μ.mstore8 spos sval).memory.readWithPadding spos.toNat 1
       = ⟨#[UInt8.ofNat sval.toNat]⟩ := by
   show (ByteArray.write ⟨#[UInt8.ofNat sval.toNat]⟩ 0 μ.memory spos.toNat 1).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) (by norm_num) rfl
+  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) rfl
     (by rw [show spos.toNat - μ.memory.size = 0 from by omega]; positivity)
 
 /-- **Reading back an `MSTORE`d word without knowing how big memory was.** -/
@@ -511,7 +510,7 @@ theorem readWithPadding_memory_mstore_of_pad (μ : MachineState) (spos sval : UI
     (hpad : spos.toNat - μ.memory.size < 2 ^ System.Platform.numBits) :
     (μ.mstore spos sval).memory.readWithPadding spos.toNat 32 = sval.toByteArray := by
   show (ByteArray.write sval.toByteArray 0 μ.memory spos.toNat 32).readWithPadding _ _ = _
-  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega) (by norm_num)
+  exact ByteArray.readWithPadding_write_self_of_pad _ _ _ _ (by omega)
     (UInt256.size_toByteArray sval) hpad
 
 /-- **Reading back an `MSTORE`d word, no padding parameter.** A store starting at
