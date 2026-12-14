@@ -252,7 +252,9 @@ def ByteArray.readWithoutPadding (source : ByteArray) (addr len : Nat) : ByteArr
     let len := min len (source.size - addr)
     ⟨⟨source.data.toList.drop addr |>.take len⟩⟩
 
-private def inf := 2^66
+/-- The `i`-th byte of `m`, or `0` when `i ≥ m.size`. -/
+def ByteArray.getByte (m : ByteArray) (i : Nat) : UInt8 :=
+  (m.data[i]?).getD 0
 
 /-- Reads `len` bytes from `addr`, zero-padding on the right.
 Departure from upstream: pads with `Array.replicate` instead of `ffi.ByteArray.zeroes`, whose

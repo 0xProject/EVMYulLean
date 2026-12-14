@@ -16,6 +16,10 @@ def writeBytes
 
 namespace MachineState
 
+/-- The `i`-th byte of `m.memory`, or `0` when `i ≥ m.memory.size`. -/
+abbrev memoryByte (m : MachineState) (i : Nat) : UInt8 :=
+  m.memory.getByte i
+
 -- Appendix H, (320)
 def M (s f l : Nat) : Nat :=
   match l with

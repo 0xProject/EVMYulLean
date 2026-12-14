@@ -182,10 +182,6 @@ theorem readWithPadding_size (m : ByteArray) (addr len : Nat) :
   simp only [ByteArray.size, Array.size_extract, Array.size_replicate]
   omega
 
-/-- The `i`-th byte of `m`, or `0` when `i ≥ m.size`. -/
-def getByte (m : ByteArray) (i : Nat) : UInt8 :=
-  (m.data[i]?).getD 0
-
 /-- General pointwise byte semantics of `ByteArray.write`, valid for any `srcAddr`, `src.size`,
 and `dest.size`. -/
 theorem write_getByte_general (src dest : ByteArray) (srcAddr destAddr len j : Nat)
@@ -312,6 +308,14 @@ theorem readWithPadding_zero (mem : ByteArray) (off : Nat) :
     mem.readWithPadding off 0 = ByteArray.empty := by
   ext1; apply Array.ext'
   exact readWithPadding_data_toList mem off 0
+
+theorem readWithPadding_append (mem : ByteArray) (start a b : Nat) :
+    mem.readWithPadding start (a + b) =
+      mem.readWithPadding start a ++ mem.readWithPadding (start + a) b := by
+  ext1
+  apply Array.ext'
+  simp only [ByteArray.data_append, Array.toList_append, ByteArray.readWithPadding_data_toList,
+    List.range_add, List.map_append, List.map_map, Function.comp_def, Nat.add_assoc]
 
 theorem readWithPadding_exact (mem : ByteArray) (off : Nat) (bs : List UInt8)
     (hsize : off + bs.length ≤ mem.size)
@@ -665,9 +669,11 @@ theorem mcopy_update_eq_self (m : MachineState) (dst src s : UInt256) :
 
 /-! ## `mstore`, `mstore8`, `mcopy`: byte layout, size, read-after-write, and frames -/
 
-/-- The `i`-th byte of `m.memory`, or `0` when `i ≥ m.memory.size`. -/
-abbrev memoryByte (m : MachineState) (i : Nat) : UInt8 :=
-  m.memory.getByte i
+theorem memoryByte_of_size_le {m : MachineState} {address : Nat}
+    (h : m.memory.size ≤ address) : m.memoryByte address = 0 := by
+  unfold memoryByte ByteArray.getByte
+  rw [Array.getElem?_eq_none h]
+  rfl
 
 /-- Exact byte-list representation of memory after `m.mstore a v`. -/
 theorem mstore_memory_data_toList (m : MachineState) (a v : UInt256) :
@@ -717,6 +723,18 @@ theorem le_size_memory_mstore (μ : MachineState) (spos sval : UInt256) :
     spos.toNat + 32 ≤ (μ.mstore spos sval).memory.size := by
   rw [size_memory_mstore]
   omega
+
+theorem readWithPadding_mstore_slice (m : MachineState) (addr word : UInt256)
+    (start len : Nat) (h : start + len ≤ 32) :
+    (m.mstore addr word).memory.readWithPadding (addr.toNat + start) len =
+      word.toByteArray.extract start (start + len) := by
+  have size := le_size_memory_mstore m addr word
+  rw [← readWithPadding_memory_mstore m addr word,
+    ByteArray.readWithPadding_eq_extract _ _ _ (by omega),
+    ByteArray.readWithPadding_eq_extract _ _ _ size]
+  ext1
+  rw [ByteArray.data_extract, ByteArray.data_extract, ByteArray.data_extract,
+    Array.extract_extract, Nat.min_eq_left (by omega), Nat.add_assoc]
 
 /-- How far an `MSTORE8` grows memory. -/
 theorem size_memory_mstore8 (μ : MachineState) (spos sval : UInt256) :
