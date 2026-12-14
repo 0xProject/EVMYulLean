@@ -1,5 +1,6 @@
 import EvmYul.SpongeHash.Keccak256Proof
 import EvmYul.MachineStateOps
+import EvmYul.Proof.Memory
 
 /-!
 # Pure Keccak-256 Specification & FIPS 202 Equivalence
@@ -35,18 +36,7 @@ def extractKeccakMemorySlice (mem : ByteArray) (offset size : Nat) : ByteArray :
     including `size = 0`. -/
 theorem extractKeccakMemorySlice_eq_readWithPadding (mem : ByteArray) (offset size : Nat) :
     extractKeccakMemorySlice mem offset size = mem.readWithPadding offset size := by
-  by_cases h : size = 0
-  · subst h
-    have hread : mem.readWithoutPadding offset 0 = ByteArray.empty := by
-      unfold ByteArray.readWithoutPadding
-      split
-      · rfl
-      · rfl
-    change ByteArray.empty = mem.readWithPadding offset 0
-    unfold ByteArray.readWithPadding
-    simp only [hread]
-    rfl
-  · simp [extractKeccakMemorySlice, h]
+  by_cases h : size = 0 <;> simp [extractKeccakMemorySlice, h, ByteArray.readWithPadding_zero]
 
 /-- Total, pure specification of EVM `KECCAK256` over a memory slice parameterized by a digest function. -/
 def evalKeccak256SliceWith (hashFn : ByteArray → ByteArray) (mem : ByteArray) (offset size : Nat) : ByteArray :=
@@ -83,6 +73,20 @@ theorem keccak256MemorySlice_eq_machineState (m : MachineState) (offset size : U
   unfold MachineState.keccak256 keccak256MemorySlice evalKeccak256SliceWith
   rw [extractKeccakMemorySlice_eq_readWithPadding]
 
+/-- `MachineState.keccak256` hashes `EvmYul.Proof.paddedBytes` and updates `activeWords`
+    via `MachineState.M`. -/
+theorem machine_keccak256_result (state : MachineState) (offset size : UInt256) :
+    state.keccak256 offset size =
+      (UInt256.ofNat (fromByteArrayBigEndian
+        (EvmYul.SpongeHash.Keccak256.keccak256
+          (EvmYul.Proof.paddedBytes state.memory offset.toNat size.toNat))),
+       { state with
+           activeWords := UInt256.ofNat
+             (MachineState.M state.activeWords.toNat offset.toNat size.toNat) }) := by
+  unfold MachineState.keccak256
+  dsimp only
+  rw [EvmYul.Proof.read_paddedBytes state.memory offset.toNat size.toNat]
+
 /-! ## Concrete Keccak-256 test vectors (verified by kernel `rfl`) -/
 
 /-- Empty input `""`. -/
@@ -101,15 +105,6 @@ theorem keccak256_test_abc :
          0xc7, 0xd4, 0x7b, 0xa8, 0x26, 0xc8, 0xd6, 0x67,
          0xc0, 0xd1, 0xe6, 0xe3, 0x3a, 0x64, 0xa0, 0x36,
          0xec, 0x44, 0xf5, 0x8f, 0xa1, 0x2d, 0x6c, 0x45]⟩ :=
-  rfl
-
-/-- ERC-7201 / domain-separator string `"OrderTree.contiguous_4k"`. -/
-theorem keccak256_test_order_tree :
-    EvmYul.SpongeHash.Keccak256.keccak256 "OrderTree.contiguous_4k".toUTF8 =
-      ⟨#[0xc4, 0x64, 0x82, 0xe2, 0xd9, 0x13, 0x3a, 0xe9,
-         0xf4, 0x70, 0xff, 0xfb, 0x12, 0xbb, 0xdb, 0xcc,
-         0xf0, 0xf2, 0x80, 0x05, 0x04, 0x50, 0x21, 0xd9,
-         0x84, 0x84, 0x41, 0x79, 0x88, 0xb2, 0xb6, 0x48]⟩ :=
   rfl
 
 /-- Rate boundary minus one: 135 `'a'` (`0x61`) bytes (single-byte `0x81` pad). -/

@@ -1,5 +1,3 @@
-import Std.Data.TreeMap
-
 import EvmYul.MachineState
 
 import EvmYul.SpongeHash.Keccak256
@@ -8,9 +6,9 @@ namespace EvmYul
 
 def writeBytes
   (source : ByteArray)
-  (sourceAddr : ℕ)
+  (sourceAddr : Nat)
   (self : MachineState)
-  (destAddr len : ℕ)
+  (destAddr len : Nat)
  : MachineState :=
   { self with
       memory := source.write sourceAddr self.memory destAddr len
@@ -18,10 +16,8 @@ def writeBytes
 
 namespace MachineState
 
-open Std (TreeMap)
-
 -- Appendix H, (320)
-def M (s f l : ℕ) : ℕ :=
+def M (s f l : Nat) : Nat :=
   match l with
   | 0 => s
   | l =>
@@ -29,15 +25,12 @@ def M (s f l : ℕ) : ℕ :=
     -- The addition is not subject to s²⁵⁶ division (at least that's what MSTORE suggests)
     max s ((f + l + 31) / 32)
 
-def x : ByteArray := "hello".toUTF8
-def y : ByteArray := "kokusho".toUTF8
-
 def writeWord (self : MachineState) (addr val : UInt256) : MachineState :=
   let numOctets := 32
   let source : ByteArray := val.toByteArray
   writeBytes source 0 self addr.toNat numOctets
 
-/-- Compare in `ℕ` because `activeWords ⋅ 32` wraps modulo `2²⁵⁶` in `UInt256` when
+/-- Compare in `Nat` because `activeWords ⋅ 32` wraps modulo `2²⁵⁶` in `UInt256` when
 `activeWords ≥ 2²⁵¹`. -/
 def lookupMemory (self : MachineState) (addr : UInt256) : UInt256 :=
   if addr.toNat ≥ self.memory.size ∨ addr.toNat ≥ self.activeWords.toNat * 32 then ⟨0⟩ else
@@ -127,7 +120,7 @@ def keccak256 (self : MachineState) (mstart s : UInt256) : UInt256 × MachineSta
 
 section Gas
 
-def mkNewWithGas (gas : ℕ) : MachineState :=
+def mkNewWithGas (gas : Nat) : MachineState :=
   let init : MachineState := default
   { init with gasAvailable := .ofNat gas }
 

@@ -1,58 +1,66 @@
 import Lake
 open Lake DSL System
 
-require mathlib from git
-  "https://github.com/leanprover-community/mathlib4.git"@"v4.35.0"
-
 package «evmyul» {
-  moreLeanArgs := #["-DautoImplicit=false"]
-  moreServerOptions := #[⟨`autoImplicit, false⟩]
+  moreLeanArgs := #["-DautoImplicit=false", "-DwarningAsError=true"]
+  moreServerOptions := #[⟨`autoImplicit, false⟩, ⟨`warningAsError, true⟩]
 }
 
-def cloneWithCache (pkg : NPackage __name__) (dirname url : String) : FetchM (Job GitRepo) := do
+def sha2Commit : String := "565f65009bdd98267361b17d50cddd7c9beb3e6c"
+
+def cloneWithCache (pkg : NPackage __name__) (dirname url rev : String) : FetchM (Job GitRepo) := do
   let repoDir : GitRepo := ⟨pkg.dir / dirname⟩
-  if !(← repoDir.dir.pathExists) then dbg_trace s!"Cloning: {url}"; GitRepo.clone url repoDir
+  if !(← repoDir.dir.pathExists) then
+    dbg_trace s!"Cloning: {url}"
+    GitRepo.clone url repoDir
+  let head := (← repoDir.captureGit #["rev-parse", "HEAD"]).trimAscii.toString
+  if head != rev then
+    repoDir.checkoutDetach rev
+  let verified := (← repoDir.captureGit #["rev-parse", "HEAD"]).trimAscii.toString
+  if verified != rev then
+    error s!"Expected {dirname} at commit {rev}, found {verified}"
   return pure repoDir
 
-target cloneSha2 pkg : GitRepo := cloneWithCache pkg "sha2" "https://github.com/amosnier/sha-2.git"
+target cloneSha2 pkg : GitRepo :=
+  cloneWithCache pkg "sha2" "https://github.com/amosnier/sha-2.git" sha2Commit
 
 abbrev compiler := "cc"
 
 target ffi.o pkg : FilePath := do
-  let sha2 ← (←cloneSha2.fetch).await
+  let sha2 ← (← cloneSha2.fetch).await
   let oFile := pkg.buildDir / "ffi.o"
   let srcJob ← inputTextFile <| pkg.dir / "EvmYul" / "FFI" / "ffi.c"
   let weakArgs := #[
     "-I", (← getLeanIncludeDir).toString,
     "-I", sha2.dir.toString
   ]
-  buildO oFile srcJob weakArgs #["-fPIC"] compiler getLeanTrace
+  buildO oFile srcJob weakArgs #["-fPIC", "-O3"] compiler getLeanTrace
 
 def buildFFILib (pkg : Package) (repo : GitRepo) (fileName : String) : FetchM (Job FilePath) := do
-  let srcJob ← inputTextFile $ repo.dir / fileName |>.addExtension "c"
+  let srcJob ← inputTextFile <| repo.dir / fileName |>.addExtension "c"
   let oFile := pkg.buildDir / fileName |>.addExtension "o"
   let includeArgs := #["-I", repo.dir.toString]
-  let weakArgs := includeArgs
-  buildO oFile srcJob weakArgs #["-fPIC"] compiler getLeanTrace
+  buildO oFile srcJob includeArgs #["-fPIC", "-O3"] compiler getLeanTrace
 
-def buildSha256Obj (pkg : Package) (fileName : String) := do
-  buildFFILib pkg (← (←cloneSha2.fetch).await).1 fileName
+target sha256.o pkg : FilePath := do
+  let sha2 ← (← cloneSha2.fetch).await
+  buildFFILib pkg sha2 "sha-256"
 
-extern_lib libleanffi pkg := do
-  -- In the static lib we include:
-  -- the `sha-256` library itself
-  let sha256O ← buildSha256Obj pkg "sha-256"
-  -- our own `ffi.c`
+target libleanffi pkg : Dynlib := do
+  let sha256O ← sha256.o.fetch
   let ffiO ← ffi.o.fetch
+  let name := nameToSharedLib "leanffi"
+  buildLeanSharedLib "leanffi" (pkg.sharedLibDir / name) #[sha256O, ffiO] #[]
 
-  if !(←System.FilePath.pathExists "EthereumTests") then
-    dbg_trace s!"Cloning EthereumTests into a submodule."
-    discard <| IO.Process.run {cmd := "git", args := #["submodule", "update", "--init"]}
+lean_lib «EvmYulYul»
 
-  let name := nameToStaticLib "leanffi"
-  buildStaticLib (pkg.staticLibDir / name) #[sha256O, ffiO]
+lean_lib «EvmYulEVM»
 
-lean_lib «Conform»
+lean_lib «EvmYulProofs»
+
+lean_lib «Conform» where
+  globs := #[.submodules `Conform]
+  extraDepTargets := #[`libleanffi]
 
 @[default_target]
 lean_lib «EvmYul»
@@ -60,6 +68,7 @@ lean_lib «EvmYul»
 @[test_driver]
 lean_exe «conform» where
   root := `Conform.Main
+  moreLinkObjs := #[sha256.o, ffi.o]
 
 lean_exe «yulSemanticsTests» where
   root := `EvmYul.Yul.YulSemanticsTests.Main

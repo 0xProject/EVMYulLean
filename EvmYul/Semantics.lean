@@ -1,7 +1,7 @@
 import EvmYul.Operations
+import EvmYul.Data.Stack
 
 import EvmYul.Yul.State
-import EvmYul.Yul.Ast
 import EvmYul.Yul.Exception
 import EvmYul.Yul.PrimOps
 import EvmYul.Yul.StateOps
@@ -10,47 +10,15 @@ import EvmYul.EVM.State
 import EvmYul.EVM.Exception
 import EvmYul.EVM.PrimOps
 import EvmYul.EVM.StateOps
-import EvmYul.Wheels
 
-import EvmYul.UInt256
-import EvmYul.StateOps
-import EvmYul.SharedStateOps
-import EvmYul.MachineStateOps
-
---
-
-import Mathlib.Data.BitVec
-import Init.Data.Array.Lemmas
-import Mathlib.Data.Finmap
-import Mathlib.Data.List.Defs
-import EvmYul.Data.Stack
-
-import EvmYul.Maps.AccountMap
-import EvmYul.Maps.AccountMap
-
-import EvmYul.State.AccountOps
 import EvmYul.State.ExecutionEnv
 import EvmYul.State.Substate
-import EvmYul.State.TransactionOps
-
-import EvmYul.EVM.Exception
-import EvmYul.EVM.Gas
-import EvmYul.EVM.GasConstants
-import EvmYul.EVM.State
-import EvmYul.EVM.StateOps
-import EvmYul.EVM.Exception
-import EvmYul.EVM.Instr
-import EvmYul.EVM.PrecompiledContracts
-
-import EvmYul.Operations
-import EvmYul.Pretty
+import EvmYul.StateOps
 import EvmYul.SharedStateOps
-import EvmYul.Wheels
-import EvmYul.EllipticCurves
-import EvmYul.UInt256
 import EvmYul.MachineState
-
---
+import EvmYul.MachineStateOps
+import EvmYul.UInt256
+import EvmYul.Wheels
 
 namespace EvmYul
 
@@ -71,7 +39,7 @@ private abbrev Transformer : OperationType → Type
   | .EVM => EVM.Transformer
   | .Yul => Yul.Transformer
 
-private def dispatchInvalid (τ : OperationType) : Transformer τ :=
+def dispatchInvalid (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => λ _ ↦ .error .InvalidInstruction
     | .Yul => λ _ lits ↦
@@ -79,37 +47,37 @@ private def dispatchInvalid (τ : OperationType) : Transformer τ :=
         | [] => .error Yul.Exception.InvalidInstruction
         | _ => .error .InvalidArguments
 
-private def dispatchUnary (τ : OperationType) : Primop.Unary → Transformer τ :=
+def dispatchUnary (τ : OperationType) : Primop.Unary → Transformer τ :=
   match τ with
     | .EVM => EVM.execUnOp
     | .Yul => Yul.execUnOp
 
-private def dispatchBinary (τ : OperationType) : Primop.Binary → Transformer τ :=
+def dispatchBinary (τ : OperationType) : Primop.Binary → Transformer τ :=
   match τ with
     | .EVM => EVM.execBinOp
     | .Yul => Yul.execBinOp
 
-private def dispatchTernary (τ : OperationType) : Primop.Ternary → Transformer τ :=
+def dispatchTernary (τ : OperationType) : Primop.Ternary → Transformer τ :=
   match τ with
     | .EVM => EVM.execTriOp
     | .Yul => Yul.execTriOp
 
-private def dispatchQuartiary (τ : OperationType) : Primop.Quaternary → Transformer τ :=
+def dispatchQuartiary (τ : OperationType) : Primop.Quaternary → Transformer τ :=
   match τ with
     | .EVM => EVM.execQuadOp
     | .Yul => Yul.execQuadOp
 
-private def dispatchExecutionEnvOp (τ : OperationType) (op : ExecutionEnv τ → UInt256) : Transformer τ :=
+def dispatchExecutionEnvOp (τ : OperationType) (op : ExecutionEnv τ → UInt256) : Transformer τ :=
   match τ with
     | .EVM => EVM.executionEnvOp op
     | .Yul => Yul.executionEnvOp op
 
-private def dispatchUnaryExecutionEnvOp (τ : OperationType) (op : ExecutionEnv τ → UInt256 → UInt256) : Transformer τ :=
+def dispatchUnaryExecutionEnvOp (τ : OperationType) (op : ExecutionEnv τ → UInt256 → UInt256) : Transformer τ :=
   match τ with
     | .EVM => EVM.unaryExecutionEnvOp op
     | .Yul => Yul.unaryExecutionEnvOp op
 
-private def dispatchMachineStateOp (τ : OperationType) (op : MachineState → UInt256) : Transformer τ :=
+def dispatchMachineStateOp (τ : OperationType) (op : MachineState → UInt256) : Transformer τ :=
   match τ with
     | .EVM => EVM.machineStateOp op
     | .Yul => Yul.machineStateOp op
@@ -119,7 +87,7 @@ def dispatchUnaryStateOp (τ : OperationType) (op : State τ → UInt256 → Sta
     | .EVM => EVM.unaryStateOp op
     | .Yul => Yul.unaryStateOp op
 
-private def dispatchTernaryCopyOp
+def dispatchTernaryCopyOp
  (τ : OperationType) (op : SharedState τ → UInt256 → UInt256 → UInt256 → SharedState τ) :
   Transformer τ
 :=
@@ -127,7 +95,7 @@ private def dispatchTernaryCopyOp
     | .EVM => EVM.ternaryCopyOp op
     | .Yul => Yul.ternaryCopyOp op
 
-private def dispatchQuaternaryCopyOp
+def dispatchQuaternaryCopyOp
  (τ : OperationType) (op : SharedState τ → UInt256 → UInt256 → UInt256 → UInt256 → SharedState τ) :
   Transformer τ
 :=
@@ -143,7 +111,7 @@ def dispatchBinaryMachineStateOp
     | .EVM => EVM.binaryMachineStateOp op
     | .Yul => Yul.binaryMachineStateOp op
 
-private def dispatchTernaryMachineStateOp
+def dispatchTernaryMachineStateOp
  (τ : OperationType) (op : MachineState → UInt256 → UInt256 → UInt256 → MachineState) :
   Transformer τ
 :=
@@ -159,7 +127,7 @@ def dispatchBinaryMachineStateOp'
     | .EVM => EVM.binaryMachineStateOp' op
     | .Yul => Yul.binaryMachineStateOp' op
 
-private def dispatchBinaryStateOp
+def dispatchBinaryStateOp
  (τ : OperationType) (op : State τ → UInt256 → UInt256 → State τ) :
   Transformer τ
 :=
@@ -167,47 +135,44 @@ private def dispatchBinaryStateOp
     | .EVM => EVM.binaryStateOp op
     | .Yul => Yul.binaryStateOp op
 
-private def dispatchStateOp (τ : OperationType) (op : State τ → UInt256) : Transformer τ :=
+def dispatchStateOp (τ : OperationType) (op : State τ → UInt256) : Transformer τ :=
   match τ with
     | .EVM => EVM.stateOp op
     | .Yul => Yul.stateOp op
 
-private def dispatchLog0 (τ : OperationType) : Transformer τ :=
+def dispatchLog0 (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => EVM.log0Op
     | .Yul => Yul.log0Op
 
-private def dispatchLog1 (τ : OperationType) : Transformer τ :=
+def dispatchLog1 (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => EVM.log1Op
     | .Yul => Yul.log1Op
 
-private def dispatchLog2 (τ : OperationType) : Transformer τ :=
+def dispatchLog2 (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => EVM.log2Op
     | .Yul => Yul.log2Op
 
-private def dispatchLog3 (τ : OperationType) : Transformer τ :=
+def dispatchLog3 (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => EVM.log3Op
     | .Yul => Yul.log3Op
 
-private def dispatchLog4 (τ : OperationType) : Transformer τ :=
+def dispatchLog4 (τ : OperationType) : Transformer τ :=
   match τ with
     | .EVM => EVM.log4Op
     | .Yul => Yul.log4Op
 
-private def L (n : ℕ) := n - n / 64
-
-def dup (n : ℕ) : Transformer .EVM :=
+def dup (n : Nat) : Transformer .EVM :=
   λ s ↦
-  let top := s.stack.take n
-  if top.length = n then
-    .ok <| s.replaceStackAndIncrPC (top.getLast! :: s.stack)
-  else
-    .error .StackUnderflow
+  if n = 0 then .error .StackUnderflow
+  else match s.stack[n - 1]? with
+    | some v => .ok <| s.replaceStackAndIncrPC (v :: s.stack)
+    | none => .error .StackUnderflow
 
-def swap (n : ℕ) : Transformer .EVM :=
+def swap (n : Nat) : Transformer .EVM :=
   λ s ↦
   let top := s.stack.take (n + 1)
   let bottom := s.stack.drop (n + 1)
@@ -216,13 +181,39 @@ def swap (n : ℕ) : Transformer .EVM :=
   else
     .error .StackUnderflow
 
--- TODO: Yul halting for `SELFDESTRUCT`
-def step {τ : OperationType} (op : Operation τ) (arg : Option (UInt256 × Nat) := .none) : Transformer τ := Id.run do
-  let _ : Id Unit := -- For debug logging
-    match τ with
-      | .EVM => pure ()
-      | .Yul => pure ()
-  return match τ, op with
+def State.selfDestruct {τ} (self : State τ) (r : AccountAddress) : State τ :=
+  let Iₐ := self.executionEnv.codeOwner
+  let createdHere := self.createdAccounts.contains Iₐ
+  let A' : Substate :=
+    { self.substate with
+        selfDestructSet :=
+          if createdHere then self.substate.selfDestructSet.insert Iₐ
+          else self.substate.selfDestructSet
+        accessedAccounts := self.substate.accessedAccounts.insert r
+        touchedAccounts := self.substate.touchedAccounts.insert r }
+  let accountMap' :=
+    match self.lookupAccount Iₐ with
+    | none => self.accountMap
+    | some σ_Iₐ =>
+      if r ≠ Iₐ then
+        match self.lookupAccount r with
+        | none =>
+          if σ_Iₐ.balance == ⟨0⟩ then self.accountMap
+          else
+            self.accountMap.insert r { (default : Account τ) with balance := σ_Iₐ.balance }
+              |>.insert Iₐ { σ_Iₐ with balance := ⟨0⟩ }
+        | some σ_r =>
+          self.accountMap.insert r { σ_r with balance := σ_r.balance + σ_Iₐ.balance }
+            |>.insert Iₐ { σ_Iₐ with balance := ⟨0⟩ }
+      else
+        if createdHere then
+          self.accountMap.insert Iₐ { σ_Iₐ with balance := ⟨0⟩ }
+        else
+          self.accountMap
+  { self with accountMap := accountMap', substate := A' }
+
+def step {τ : OperationType} (op : Operation τ) (arg : Option (UInt256 × Nat) := .none) : Transformer τ :=
+  match τ, op with
     -- TODO: Revisit STOP, this is likely not the best way to do it.
     | τ, .STOP =>
       match τ with
@@ -320,12 +311,15 @@ def step {τ : OperationType} (op : Operation τ) (arg : Option (UInt256 × Nat)
     | τ, .RETURNDATASIZE =>
       dispatchMachineStateOp τ EvmYul.MachineState.returndatasize
     | .EVM, .RETURNDATACOPY =>
-            λ evmState ↦
+      λ evmState ↦
         match evmState.stack.pop3 with
-          | some ⟨stack', μ₀, μ₁, μ₂⟩ => do
-            let mState' := evmState.toMachineState.returndatacopy μ₀ μ₁ μ₂
-            let evmState' := {evmState with toMachineState := mState'}
-            .ok <| evmState'.replaceStackAndIncrPC stack'
+          | some ⟨stack', μ₀, μ₁, μ₂⟩ =>
+            if μ₁.toNat + μ₂.toNat > evmState.returnData.size then
+              .error .InvalidMemoryAccess
+            else
+              let mState' := evmState.toMachineState.returndatacopy μ₀ μ₁ μ₂
+              let evmState' := { evmState with toMachineState := mState' }
+              .ok <| evmState'.replaceStackAndIncrPC stack'
           | _ => .error .StackUnderflow
     | .Yul, .RETURNDATACOPY =>
       λ yulState lits ↦
@@ -409,123 +403,21 @@ def step {τ : OperationType} (op : Operation τ) (arg : Option (UInt256 × Nat)
     | .EVM, .SELFDESTRUCT =>
       λ evmState ↦
         match evmState.stack.pop with
-          | some ⟨ s , μ₁ ⟩ =>
-            let Iₐ := evmState.executionEnv.codeOwner
-            let r : AccountAddress := AccountAddress.ofUInt256 μ₁
-            if evmState.createdAccounts.contains Iₐ then
-              -- When `SELFDESTRUCT` is executed in the same transaction as the contract was created
-              let A' : Substate :=
-                { evmState.substate with
-                    selfDestructSet :=
-                      evmState.substate.selfDestructSet.insert Iₐ
-                    accessedAccounts :=
-                      evmState.substate.accessedAccounts.insert r
-                }
-              let accountMap' :=
-                match evmState.lookupAccount Iₐ with
-                  | none =>
-                    dbg_trace "No 'self' found to be destructed; this should probably not be happening;"; evmState.accountMap
-                  | some σ_Iₐ  =>
-                    match evmState.lookupAccount r with
-                      | none =>
-                        if σ_Iₐ.balance == ⟨0⟩ then
-                          evmState.accountMap
-                        else
-                          evmState.accountMap.insert r
-                            {(default : Account .EVM) with balance := σ_Iₐ.balance}
-                              |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-                      | some σ_r =>
-                        if r ≠ Iₐ then
-                          evmState.accountMap.insert r
-                            {σ_r with balance := σ_r.balance + σ_Iₐ.balance}
-                              |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-                        else
-                          -- if the target is the same as the contract calling `SELFDESTRUCT` that Ether will be burnt.
-                          evmState.accountMap.insert r {σ_r with balance := ⟨0⟩}
-                            |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-              let evmState' :=
-                {evmState with
-                  accountMap := accountMap'
-                  substate := A'
-                }
-              .ok <| evmState'.replaceStackAndIncrPC s
-            else
-              /- When SELFDESTRUCT is executed in a transaction that is not the
-                same as the contract calling SELFDESTRUCT was created:
-              -/
-              let A' : Substate :=
-                { evmState.substate with
-                    accessedAccounts :=
-                      evmState.substate.accessedAccounts.insert r
-                }
-              let accountMap' :=
-                match evmState.lookupAccount Iₐ with
-                  | none => dbg_trace "No 'self' found to be destructed; this should probably not be happening;"; evmState.accountMap
-                  | some σ_Iₐ  =>
-                    match evmState.lookupAccount r with
-                      | none =>
-                        if σ_Iₐ.balance == ⟨0⟩ then
-                          evmState.accountMap
-                        else
-                          evmState.accountMap.insert r
-                            {(default : Account .EVM) with balance := σ_Iₐ.balance}
-                              |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-                      | some σ_r =>
-                        if r ≠ Iₐ then
-                          evmState.accountMap.insert r
-                            {σ_r with balance := σ_r.balance + σ_Iₐ.balance}
-                              |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-                        else
-                          -- Note that if the target is the same as the contract
-                          -- calling SELFDESTRUCT there is no net change in balances.
-                          -- Unlike the prior specification, Ether will not be burnt in this case.
-                          evmState.accountMap
-              let evmState' :=
-                {evmState with
-                  accountMap := accountMap'
-                  substate := A'
-                }
-              .ok <| evmState'.replaceStackAndIncrPC s
+          | some ⟨s, a⟩ =>
+            let st' := evmState.toState.selfDestruct (AccountAddress.ofUInt256 a)
+            let evmState' := { evmState with toState := st' }
+            .ok <| evmState'.replaceStackAndIncrPC s
           | _ => .error .StackUnderflow
-    | .Yul, .SELFDESTRUCT => λ yulState lits ↦
-      match lits with
-        | [a] =>
-            let Iₐ := yulState.executionEnv.codeOwner
-            let r : AccountAddress := AccountAddress.ofUInt256 a
-              let A' : Substate :=
-                { yulState.toState.substate with
-                    selfDestructSet :=
-                      yulState.toState.substate.selfDestructSet.insert Iₐ
-                    accessedAccounts :=
-                      yulState.toState.substate.accessedAccounts.insert r
-                }
-              let accountMap' :=
-                match yulState.toState.lookupAccount Iₐ with
-                  | none =>
-                    dbg_trace "No 'self' found to be destructed; this should probably not be happening;"; yulState.toState.accountMap
-                  | some σ_Iₐ  =>
-                    match yulState.toState.lookupAccount r with
-                      | none =>
-                        if σ_Iₐ.balance == ⟨0⟩ then
-                          yulState.toState.accountMap
-                        else
-                          yulState.toState.accountMap.insert r
-                            {(default : Account .Yul) with balance := σ_Iₐ.balance}
-                              |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-                      | some σ_r =>
-                        if r ≠ Iₐ then
-                          yulState.toState.accountMap.insert r
-                            {σ_r with balance := σ_r.balance + σ_Iₐ.balance}
-                              |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-                        else
-                          -- if the target is the same as the contract calling `SELFDESTRUCT` that Ether will be burnt.
-                          yulState.toState.accountMap.insert r {σ_r with balance := ⟨0⟩}
-                            |>.insert Iₐ {σ_Iₐ with balance := ⟨0⟩}
-              let yulState' :=
-                yulState.setState
-                  { yulState.toState with accountMap := accountMap', substate := A'}
-              .ok <| (yulState', none)
-        | _ => .error .InvalidArguments
+    | .Yul, .SELFDESTRUCT =>
+      λ yulState lits ↦
+        match lits with
+          | [a] =>
+            let st' := yulState.toState.selfDestruct (AccountAddress.ofUInt256 a)
+            let mState' := (yulState.toMachineState.setReturnData .empty).setHReturn .empty
+            let shared' : SharedState .Yul := { toState := st', toMachineState := mState' }
+            let yulState' := yulState.setSharedState shared'
+            .error (Yul.Exception.YulHalt yulState' ⟨0⟩)
+          | _ => .error .InvalidArguments
     | τ, .INVALID => dispatchInvalid τ
     | .EVM, .Push .PUSH0 => λ evmState =>
         .ok <|
@@ -581,7 +473,7 @@ def step {τ : OperationType} (op : Operation τ) (arg : Option (UInt256 × Nat)
     | .EVM, .SWAP14 => swap 14
     | .EVM, .SWAP15 => swap 15
     | .EVM, .SWAP16 => swap 16
-    | .EVM, _ => λ _ ↦ default
+    | .EVM, _ => λ _ ↦ .error .InvalidInstruction
     | .Yul, .POP => λ yulState _ ↦ .ok (yulState, .none) -- POP is a no-op for Yul as it discards the value only as a hint to the compiler.
     | .Yul, _ => λ _ _ ↦ .error .InvalidInstruction
 

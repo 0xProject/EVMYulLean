@@ -3,8 +3,6 @@ import EvmYul.UInt256
 import EvmYul.Wheels
 import Std.Data.TreeMap
 
-import Mathlib.Data.Multiset.Sort
-
 namespace Lean.Json
 
 def getObjValAs!
@@ -32,7 +30,7 @@ def getObjValAsD! (j : Json) (α : Type) [FromJson α] [Inhabited α] (k : Strin
 
 def getObjVals?
   (self : Json) (α β : Type) [Ord α] [FromJson α] [FromJson β] : Except String (Std.TreeMap α β compare) := do
-  let keys : Array String ← Array.map Prod.fst <$> Std.TreeMap.Raw.toArray <$> self.getObj?
+  let keys ← Std.TreeMap.Raw.keysArray <$> self.getObj?
   let mut result : Std.TreeMap α β compare := ∅
   for k in keys do
     if let .ok key := FromJson.fromJson? (Json.str k) then
@@ -47,45 +45,11 @@ end Lean.Json
 
 namespace EvmYul
 
-namespace Conform
-
-end Conform
-
-section WithConform
-
-open Conform
-
-namespace UInt256
-
-def fromBlob? (blob : Blob) : Except String UInt256 :=
-  .ofNat <$> ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
-    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
-
-def fromBlob! (blob : Blob) : UInt256 := fromBlob? blob |>.toOption.get!
-
-end UInt256
-
-def Nat.fromBlob? (blob : Blob) : Except String ℕ :=
-  ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
-    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
-
-namespace AccountAddress
-
-def fromBlob? (s : Blob) : Except String AccountAddress := (Fin.ofNat _ ·.toNat) <$> UInt256.fromBlob? s
-
-def fromBlob! (blob : Blob) : AccountAddress := fromBlob? blob |>.toOption.get!
-
-end AccountAddress
-
-end WithConform
-
 namespace DebuggingAndProfiling
 
 section
 
-set_option autoImplicit true
-
-unsafe def report [Inhabited β] (s : String) (f : α → β) (a : α) : β :=
+unsafe def report {α β : Type} [Inhabited β] (s : String) (f : α → β) (a : α) : β :=
   dbg_trace s!"BEGIN: {s}"
   let res := timeit s!"The function '{s}' took:" <| pure (f a)
   dbg_trace s!"END: {s}"
@@ -101,8 +65,3 @@ end
 end DebuggingAndProfiling
 
 end EvmYul
-
-def computeToList! {α}
-                   [LE α] [IsTrans α (· ≤ ·)] [Std.Antisymm (α := α) (· ≤ ·)] [Std.Total (α := α) (· ≤ ·)]
-                   [DecidableRel (α := α) (· ≤ ·)] (m : Multiset α) : List α :=
-  m.sort (· ≤ ·)

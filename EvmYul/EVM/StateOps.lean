@@ -1,5 +1,3 @@
-import Mathlib.Data.List.Intervals
-
 import EvmYul.UInt256
 import EvmYul.EVM.State
 import EvmYul.State.AccountOps
@@ -13,11 +11,11 @@ namespace State
 
 section Instructions
 
-def incrPC (I : EVM.State) (pcΔ : ℕ := 1) : EVM.State :=
+def incrPC (I : EVM.State) (pcΔ : Nat := 1) : EVM.State :=
   { I with pc := I.pc + .ofNat pcΔ }
 
-def replaceStackAndIncrPC (I : EVM.State) (s : Stack UInt256) (pcΔ : ℕ := 1) : EVM.State :=
-  incrPC { I with stack := s } pcΔ
+def replaceStackAndIncrPC (I : EVM.State) (s : Stack UInt256) (pcΔ : Nat := 1) : EVM.State :=
+  { I with stack := s, pc := I.pc + .ofNat pcΔ }
 
 end Instructions
 
@@ -36,8 +34,6 @@ def initialiseAccount (addr : AccountAddress) : EVM.State → EVM.State :=
 
 def updateAccount (addr : AccountAddress) (act : Account .EVM) : EVM.State → EVM.State :=
   EvmYul.State.updateAccount addr act
-
-def isEmpty (self : EVM.State) : Bool := self.toState.accountMap == ∅
 
 end State
 

@@ -1,5 +1,6 @@
 import EvmYul.Yul.Ast
 import Lean.Parser
+import Lean.Elab.Term
 import EvmYul.Operations
 
 namespace EvmYul
@@ -37,8 +38,9 @@ def idFn : ParserFn := fun c s => Id.run do
       return s.mkError "yul identifier"
     let s := takeWhileFn idSubsequentChar.contains c (s.next c start)
     let stop := s.pos
-    let name := .str .anonymous (c.extract start stop)
-    if yulKeywords.contains name.lastComponentAsString then
+    let str := c.extract start stop
+    let name := .str .anonymous str
+    if yulKeywords.contains str then
       return s.mkError "yul identifier"
     mkIdResult start none name true c s
 
@@ -129,8 +131,12 @@ partial def translatePrimOp (primOp : PrimOp) : TermElabM Term := do
       pure (family, (instr.drop 1).dropEnd 1 |>.toString)
     YulTag : Name := "EvmYul.OperationType.Yul".toName
 
+private def lastComponentAsString : Name → String
+  | .str _ s => s
+  | _ => ""
+
 partial def translateIdent (idn : TSyntax `ident) : TSyntax `term :=
-  Syntax.mkStrLit idn.getId.lastComponentAsString
+  Syntax.mkStrLit (lastComponentAsString idn.getId)
 
 def parseFunction : String → PrimOp ⊕ Identifier
   | "stop" => .inl .STOP
@@ -169,10 +175,14 @@ def parseFunction : String → PrimOp ⊕ Identifier
   | "calldataload" => .inl .CALLDATALOAD
   | "calldatacopy" => .inl .CALLDATACOPY
   | "calldatasize" => .inl .CALLDATASIZE
+  | "codesize" => .inl .CODESIZE
+  | "codecopy" => .inl .CODECOPY
   | "gasprice" => .inl .GASPRICE
   | "extcodesize" => .inl .EXTCODESIZE
+  | "extcodecopy" => .inl .EXTCODECOPY
   | "returndatasize" => .inl .RETURNDATASIZE
   | "returndatacopy" => .inl .RETURNDATACOPY
+  | "extcodehash" => .inl .EXTCODEHASH
   | "blockhash" => .inl .BLOCKHASH
   | "coinbase" => .inl .COINBASE
   | "timestamp" => .inl .TIMESTAMP
@@ -198,6 +208,9 @@ def parseFunction : String → PrimOp ⊕ Identifier
   | "revert" => .inl .REVERT
   | "return" => .inl .RETURN
   | "invalid" => .inl .INVALID
+  | "selfdestruct" => .inl .SELFDESTRUCT
+  | "create" => .inl .CREATE
+  | "create2" => .inl .CREATE2
   | "call" => .inl .CALL
   | "staticcall" => .inl .STATICCALL
   | "delegatecall" => .inl .DELEGATECALL
@@ -213,14 +226,14 @@ def parseFunction : String → PrimOp ⊕ Identifier
 partial def translateExpr (expr : TSyntax `expr) : TermElabM Term :=
   match expr with
     | `(expr| $idn:ident) =>
-      match (TSyntax.getId idn).lastComponentAsString with
+      match lastComponentAsString (TSyntax.getId idn) with
       | "true" => `(Expr.Lit (.ofNat 1))
       | "false" => `(Expr.Lit (.ofNat 0))
       | _ => `(Expr.Var $(translateIdent idn))
     | `(expr| $num:num) => `(Expr.Lit (.ofNat $num))
     | `(expr| $name:ident($args:expr,*)) => do
       let args' ← (args : TSyntaxArray `expr).mapM translateExpr
-      let f' := parseFunction (TSyntax.getId name).lastComponentAsString
+      let f' := parseFunction (lastComponentAsString (TSyntax.getId name))
       match f' with
         | .inl primOp =>
           let primOp ← translatePrimOp primOp
@@ -234,7 +247,7 @@ partial def translateExpr' (expr : TSyntax `expr) : TermElabM Term :=
   match expr with
   | `(expr| $num:num) => `(.ofNat $num)
   | `(expr| $idn:ident) =>
-    match (TSyntax.getId idn).lastComponentAsString with
+    match lastComponentAsString (TSyntax.getId idn) with
     | "true" => `(.ofNat 1)
     | "false" => `(.ofNat 0)
     | _ => translateExpr expr
@@ -316,11 +329,11 @@ partial def translateStmt (stmt : TSyntax `stmt) : TermElabM Term :=
     let ids' := (ids : TSyntaxArray _).map translateIdent
     `(Stmt.Let [$ids',*] .none)
 
-  -- AssignCall
+  -- Assign
   | `(stmt| $ids:ident,* := $expr:expr) => do
     let ids' := (ids : TSyntaxArray _).map translateIdent
     let expr ← translateExpr expr
-    `(Stmt.Let [$ids',*] (.some $expr))
+    `(Stmt.Assign [$ids',*] $expr)
 
   -- ExprStmt
   | `(stmt| $expr:expr) => do
@@ -411,10 +424,10 @@ example : <s break > = Stmt.Break := rfl
 example : <s let a, b := f(42) > = Stmt.Let ["a", "b"] (.some (.Call (Sum.inr "f") [Expr.Lit ⟨42⟩])) := rfl
 example : <s let a > = Stmt.Let ["a"] .none := rfl
 example : <s let a := 5 > = Stmt.Let ["a"] (.some (.Lit ⟨5⟩)) := rfl
-example : <s a, b := f(42) > = Stmt.Let ["a", "b"] (.some (.Call (Sum.inr "f") [Expr.Lit ⟨42⟩])) := rfl
-example : <s a := 42 > = Stmt.Let ["a"] (.some (.Lit ⟨42⟩)) := rfl
+example : <s a, b := f(42) > = Stmt.Assign ["a", "b"] (.Call (Sum.inr "f") [Expr.Lit ⟨42⟩]) := rfl
+example : <s a := 42 > = Stmt.Assign ["a"] (.Lit ⟨42⟩) := rfl
 
-example : <s c := add(a, b) > = Stmt.Let ["c"] (.some (Expr.Call (Sum.inl (Operation.StopArith Operation.SAOp.ADD)) [Expr.Var "a", Expr.Var "b"])) := rfl
+example : <s c := add(a, b) > = Stmt.Assign ["c"] (Expr.Call (Sum.inl (Operation.StopArith Operation.SAOp.ADD)) [Expr.Var "a", Expr.Var "b"]) := rfl
 example : <s let c := sub(a, b) > = Stmt.Let ["c"] (.some (Expr.Call (Sum.inl (Operation.StopArith Operation.SAOp.SUB)) [Expr.Var "a", Expr.Var "b"])) := rfl
 example : <s let a := 5 > = Stmt.Let ["a"] (.some (.Lit ⟨5⟩)) := rfl
 example : <s {} >
@@ -498,6 +511,13 @@ example : << tload(0) >> = Expr.Call (Sum.inl .TLOAD) [Expr.Lit ⟨0⟩] := rfl
 example : <s tstore(0, 1) > = Stmt.ExprStmtCall (.Call (Sum.inl .TSTORE) [Expr.Lit ⟨0⟩, Expr.Lit ⟨1⟩]) := rfl
 example : <s mcopy(0, 32, 32) > = Stmt.ExprStmtCall (.Call (Sum.inl .MCOPY) [Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩, Expr.Lit ⟨32⟩]) := rfl
 example : <s log0(0, 32) > = Stmt.ExprStmtCall (.Call (Sum.inl .LOG0) [Expr.Lit ⟨0⟩, Expr.Lit ⟨32⟩]) := rfl
+example : <s selfdestruct(0) > = Stmt.ExprStmtCall (.Call (Sum.inl .SELFDESTRUCT) [Expr.Lit ⟨0⟩]) := rfl
+example : << create(0, 0, 0) >> = Expr.Call (Sum.inl .CREATE) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩] := rfl
+example : << create2(0, 0, 0, 0) >> = Expr.Call (Sum.inl .CREATE2) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩] := rfl
+example : << codesize() >> = Expr.Call (Sum.inl .CODESIZE) [] := rfl
+example : <s codecopy(0, 0, 0) > = Stmt.ExprStmtCall (.Call (Sum.inl .CODECOPY) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩]) := rfl
+example : <s extcodecopy(0, 0, 0, 0) > = Stmt.ExprStmtCall (.Call (Sum.inl .EXTCODECOPY) [Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩, Expr.Lit ⟨0⟩]) := rfl
+example : << extcodehash(0) >> = Expr.Call (Sum.inl .EXTCODEHASH) [Expr.Lit ⟨0⟩] := rfl
 example : <s
   switch a
   case true { leave }

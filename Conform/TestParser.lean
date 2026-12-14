@@ -3,7 +3,6 @@ import Lean.Data.Json
 import EvmYul.Wheels
 import EvmYul.Operations
 import EvmYul.EVM.Semantics
-import EvmYul.Wheels
 import EvmYul.State.Withdrawal
 
 import Conform.Model
@@ -19,13 +18,14 @@ section FromJson
 
 open Lean (FromJson Json)
 
+@[instance_reducible]
 private def fromBlobString {α} (f : Blob → Except String α) : FromJson α :=
   {
     fromJson? := λ json ↦ json.getStr? >>= (getBlob? · >>= f)
   }
 
 instance : FromJson UInt256 := fromBlobString UInt256.fromBlob?
-instance : FromJson ℕ := fromBlobString Nat.fromBlob?
+instance : FromJson Nat := fromBlobString Nat.fromBlob?
 
 instance : FromJson AccountAddress := fromBlobString AccountAddress.fromBlob?
 
@@ -60,19 +60,20 @@ instance : FromJson BlockHeader where
         transRoot             := ← json.getObjValAsD! ByteArray      "transactionsTrie"
         receiptRoot           := ← json.getObjValAsD! ByteArray      "receiptTrie"
         logsBloom             := ← json.getObjValAsD! ByteArray      "bloom"
-        difficulty            := ← json.getObjValAsD! ℕ              "difficulty"
-        number                := ← json.getObjValAsD! ℕ              "number"
-        gasLimit              := ← json.getObjValAsD! ℕ              "gasLimit"
-        gasUsed               := ← json.getObjValAsD! ℕ              "gasUsed"
-        timestamp             := ← json.getObjValAsD! ℕ              "timestamp"
+        difficulty            := ← json.getObjValAsD! Nat              "difficulty"
+        number                := ← json.getObjValAsD! Nat              "number"
+        gasLimit              := ← json.getObjValAsD! Nat              "gasLimit"
+        gasUsed               := ← json.getObjValAsD! Nat              "gasUsed"
+        timestamp             := ← json.getObjValAsD! Nat              "timestamp"
         extraData             := ← json.getObjValAsD! ByteArray      "extraData"
         nonce                 := 0 -- [deprecated] 0.
-        baseFeePerGas         := ← json.getObjValAsD! ℕ              "baseFeePerGas"
+        baseFeePerGas         := ← json.getObjValAsD! Nat              "baseFeePerGas"
         parentBeaconBlockRoot := ← json.getObjValAsD! ByteArray      "parentBeaconBlockRoot"
         prevRandao            := ← json.getObjValAsD! UInt256        "mixHash"
         withdrawalsRoot       := ← json.getObjValAsD! ByteArray      "withdrawalsRoot"
         blobGasUsed           := ← json.getObjValAsD! UInt64         "blobGasUsed"
         excessBlobGas         := ← json.getObjValAsD! UInt64         "excessBlobGas"
+        requestsHash          := (json.getObjValAs? ByteArray        "requestsHash").toOption
       }
     catch ε => dbg_trace s!"Cannot parse BlockHeader: {ε}\n json: {json}"
                default
@@ -82,6 +83,33 @@ instance : FromJson AccessListEntry where
     let address     := ← json.getObjValAs? AccountAddress "address"
     let storageKeys := ← json.getObjValAs? (Array UInt256) "storageKeys"
     pure (address, storageKeys)
+
+private def parseHexBytesD (json : Json) (key : String) : Except String ByteArray :=
+  match json.getObjVal? key with
+  | .error _ => pure .empty
+  | .ok val => do
+    let str ← val.getStr?
+    let blob ← getBlob? str
+    let hex := blob.toString
+    if hex.length % 2 == 1 then
+      ByteArray.ofBlob (← getBlob? ("0x0" ++ hex))
+    else
+      ByteArray.ofBlob blob
+
+instance : FromJson AuthorizationTuple where
+  fromJson? json := do
+    let yParity ←
+      match json.getObjVal? "yParity" with
+      | .ok v => if v.isNull then json.getObjValAsD! UInt256 "v" else FromJson.fromJson? v
+      | .error _ => json.getObjValAsD! UInt256 "v"
+    pure {
+      chainId := ← json.getObjValAsD! UInt256        "chainId"
+      address := ← json.getObjValAsD! AccountAddress "address"
+      nonce   := ← json.getObjValAsD! UInt256        "nonce"
+      yParity := yParity
+      r       := ← parseHexBytesD json "r"
+      s       := ← parseHexBytesD json "s"
+    }
 
 instance : FromJson Withdrawal where
   fromJson? json := do
@@ -106,38 +134,60 @@ instance : FromJson Transaction where
       s              := ← json.getObjValAsD! ByteArray "s"
       data           := ← json.getObjValAsD! ByteArray "data"
     }
+    let parseYParity : Except String UInt256 :=
+      match json.getObjVal? "yParity" with
+      | .ok v => if v.isNull then json.getObjValAsD! UInt256 "v" else FromJson.fromJson? v
+      | .error _ => json.getObjValAsD! UInt256 "v"
+    let authListOpt : Option Json :=
+      match json.getObjVal? "authorizationList" with
+      | .ok v => if v.isNull then none else some v
+      | .error _ => none
 
-    match json.getObjVal? "accessList" with
-      | .error _ => do
+    match json.getObjVal? "accessList", authListOpt with
+      | .error _, none => do
         return .legacy ⟨baseTransaction, ⟨← json.getObjValAsD! UInt256 "gasPrice"⟩, ← json.getObjValAsD! UInt256 "v"⟩
-      | .ok accessList => do
-        -- Any other transaction now necessarily has an access list.
+      | accessListRes, authListOpt => do
+        let accessList : List AccessListEntry ←
+          match accessListRes with
+          | .ok v => FromJson.fromJson? v
+          | .error _ => pure []
         let accessListTransaction : Transaction.WithAccessList :=
           {
             chainId    := ← json.getObjValAsD UInt256 "chainId" ⟨1⟩
-            accessList := ← FromJson.fromJson? accessList
-            yParity    := ← json.getObjValAsD! UInt256 "v"
+            accessList := accessList
+            yParity    := ← parseYParity
           }
-        match json.getObjVal? "gasPrice" with
-          | .ok gasPrice => do
-            return .access ⟨baseTransaction, accessListTransaction, ⟨← FromJson.fromJson? gasPrice⟩⟩
-          | .error _ =>
-            let dynamic : DynamicFeeTransaction :=
-              ⟨ baseTransaction
-              , accessListTransaction
-              , ← json.getObjValAsD! UInt256 "maxFeePerGas"
-              , ← json.getObjValAsD! UInt256 "maxPriorityFeePerGas"
-              ⟩
-            match json.getObjVal? "maxFeePerBlobGas" with
+        match authListOpt with
+        | some authorizationList =>
+          let dynamic : DynamicFeeTransaction :=
+            ⟨ baseTransaction
+            , accessListTransaction
+            , ← json.getObjValAsD! UInt256 "maxFeePerGas"
+            , ← json.getObjValAsD! UInt256 "maxPriorityFeePerGas"
+            ⟩
+          let authorizationList : List AuthorizationTuple ← FromJson.fromJson? authorizationList
+          pure <| .setCode ⟨dynamic, authorizationList⟩
+        | none =>
+          match json.getObjVal? "gasPrice" with
+            | .ok gasPrice => do
+              return .access ⟨baseTransaction, accessListTransaction, ⟨← FromJson.fromJson? gasPrice⟩⟩
             | .error _ =>
-              pure <| .dynamic dynamic
-            | .ok maxFeePerBlobGas =>
-              pure <|
-                .blob
-                  ⟨ dynamic
-                  , ← FromJson.fromJson? maxFeePerBlobGas
-                  , ← json.getObjValAsD! (List ByteArray) "blobVersionedHashes"
-                  ⟩
+              let dynamic : DynamicFeeTransaction :=
+                ⟨ baseTransaction
+                , accessListTransaction
+                , ← json.getObjValAsD! UInt256 "maxFeePerGas"
+                , ← json.getObjValAsD! UInt256 "maxPriorityFeePerGas"
+                ⟩
+              match json.getObjVal? "maxFeePerBlobGas" with
+              | .error _ =>
+                pure <| .dynamic dynamic
+              | .ok maxFeePerBlobGas =>
+                pure <|
+                  .blob
+                    ⟨ dynamic
+                    , ← FromJson.fromJson? maxFeePerBlobGas
+                    , ← json.getObjValAsD! (List ByteArray) "blobVersionedHashes"
+                    ⟩
 
 /--
 - Format₀: `EthereumTests/BlockchainTests/GeneralStateTests/VMTests/vmArithmeticTest/add.json`
@@ -182,7 +232,7 @@ instance : FromJson TestMap where
 end FromJson
 
 def testNamesOfTest (test : Lean.Json) : Except String (Array String) :=
-  test.getObj? <&> (·.toArray.map Prod.fst)
+  test.getObj? <&> Std.TreeMap.Raw.keysArray
 
 section PrettyPrinter
 

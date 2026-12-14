@@ -1,7 +1,7 @@
 import EvmYul.Yul.GasInterpreter
 import EvmYul.EVM.Gas
 import EvmYul.Specs.GasSpec
-import EvmYul.Specs.UInt256BitVecBridge
+import EvmYul.Proof.UInt256
 
 namespace EvmYul
 
@@ -10,7 +10,7 @@ namespace Specs
 open EvmYul.EVM EvmYul.Yul GasConstants
 
 /-- Total Yul step gas: Yellow Paper dynamic opcode cost plus memory-expansion delta. -/
-def yulStepTotalGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) (args : List UInt256) : ℕ :=
+def yulStepTotalGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) (args : List UInt256) : Nat :=
   yulPrimOpDynamicGas fork s op args + yulMemoryExpansionGas s op args
 
 private theorem except_bind_error {α β : Type} (e : Yul.Exception) (f : α → Except Yul.Exception β) :
@@ -18,7 +18,7 @@ private theorem except_bind_error {α β : Type} (e : Yul.Exception) (f : α →
   simp [bind, Except.bind]
 
 /-- `consumeYulGas` on an `Ok` state replaces only `gasAvailable`. -/
-private theorem consumeYulGas_ok (shared : EvmYul.SharedState .Yul) (store : VarStore) (cost : ℕ)
+private theorem consumeYulGas_ok (shared : EvmYul.SharedState .Yul) (store : VarStore) (cost : Nat)
     (h : cost ≤ shared.toMachineState.gasAvailable.toNat) :
     consumeYulGas (.Ok shared store) cost =
       .ok (.Ok { shared with toMachineState :=
@@ -32,7 +32,7 @@ private theorem consumeYulGas_ok (shared : EvmYul.SharedState .Yul) (store : Var
     and then leaves `avail - (c1 + c2)`, provided the initial availability fits in a word.
     (`setMachineState` is the identity on `Checkpoint` / `OutOfFuel`, so those states
     cannot record a deducted balance.) -/
-theorem consumeYulGas_seq_iff (shared : EvmYul.SharedState .Yul) (store : VarStore) (c1 c2 : ℕ)
+theorem consumeYulGas_seq_iff (shared : EvmYul.SharedState .Yul) (store : VarStore) (c1 c2 : Nat)
     (havail : shared.toMachineState.gasAvailable.toNat < UInt256.size) :
     (do
         let s1 ← consumeYulGas (.Ok shared store) c1
@@ -45,27 +45,26 @@ theorem consumeYulGas_seq_iff (shared : EvmYul.SharedState .Yul) (store : VarSto
           (.Ok shared store))
       else
         .error .OutOfFuel) := by
-  set avail := shared.toMachineState.gasAvailable.toNat with hav
-  have havail' : avail < UInt256.size := by simpa [hav] using havail
+  let avail := shared.toMachineState.gasAvailable.toNat
+  have havail' : avail < UInt256.size := havail
   by_cases h1 : c1 ≤ avail
   · have hgas : (UInt256.ofNat (avail - c1)).toNat = avail - c1 := by
       rw [UInt256.toNat_ofNat, Nat.mod_eq_of_lt]
       exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) havail'
-    have h1' : c1 ≤ shared.toMachineState.gasAvailable.toNat := by simpa [hav] using h1
-    rw [consumeYulGas_ok shared store c1 h1']
+    rw [consumeYulGas_ok shared store c1 h1]
     simp only [bind, Except.bind]
     by_cases h2 : c2 ≤ avail - c1
     · have hsum : c1 + c2 ≤ avail := by omega
       have hsub : (avail - c1) - c2 = avail - (c1 + c2) := by omega
-      have h2' : c2 ≤ (UInt256.ofNat (shared.toMachineState.gasAvailable.toNat - c1)).toNat := by
-        rw [← hav, hgas]; exact h2
+      have h2' : c2 ≤ (UInt256.ofNat (avail - c1)).toNat := by
+        rw [hgas]; exact h2
       rw [consumeYulGas_ok _ store c2 h2']
-      simp only [Yul.State.setMachineState, hav]
+      simp only [Yul.State.setMachineState]
       rw [hgas, hsub]
       rw [ite_eq_left hsum]
     · have hsum : ¬ c1 + c2 ≤ avail := by omega
-      have h2' : ¬ c2 ≤ (UInt256.ofNat (shared.toMachineState.gasAvailable.toNat - c1)).toNat := by
-        rw [← hav, hgas]; exact h2
+      have h2' : ¬ c2 ≤ (UInt256.ofNat (avail - c1)).toNat := by
+        rw [hgas]; exact h2
       have herr : consumeYulGas
           (.Ok
             { toState := shared.toState
@@ -83,15 +82,14 @@ theorem consumeYulGas_seq_iff (shared : EvmYul.SharedState .Yul) (store : VarSto
       · rename_i hbad; exact absurd hbad hsum
       · rfl
   · have hsum : ¬ c1 + c2 ≤ avail := by omega
-    have h1' : ¬ c1 ≤ shared.toMachineState.gasAvailable.toNat := by simpa [hav] using h1
-    conv_lhs =>
+    conv =>
+      lhs
       arg 1
       rw [show consumeYulGas (.Ok shared store) c1 = .error .OutOfFuel by
             unfold consumeYulGas
             dsimp [Yul.State.toMachineState]
-            rw [ite_eq_right h1']]
-    rw [except_bind_error]
-    simp [hsum]
+            rw [ite_eq_right h1]]
+    rw [except_bind_error, ite_eq_right hsum]
 
 /-- Yul `KECCAK256` dynamic gas is the Yellow Paper `Ckeccak256Pure` of the size operand. -/
 theorem yulPrimOpDynamicGas_keccak256_eq (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) :
@@ -140,7 +138,7 @@ theorem yulPrimOpDynamicGas_log3_eq (fork : EVM.Fork) (s : Yul.State) (args : Li
 theorem yulPrimOpDynamicGas_log4_eq (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) :
     yulPrimOpDynamicGas fork s .LOG4 args = ClogPure 4 (args[1]?.getD (0 : UInt256)) := rfl
 
-theorem yulPrimOpDynamicGas_log_eq (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) (n : ℕ)
+theorem yulPrimOpDynamicGas_log_eq (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) (n : Nat)
     (hn : n < 5) :
     yulPrimOpDynamicGas fork s
         ([.LOG0, .LOG1, .LOG2, .LOG3, .LOG4][n]'(Nat.lt_of_lt_of_le hn (by decide))) args =
@@ -172,7 +170,7 @@ theorem yulMemoryExpansionGas_stop_eq (s : Yul.State) (args : List UInt256) :
 
 /-- Adding a memory delta never decreases total step gas. -/
 theorem yulStepTotalGas_mono_memory {fork : EVM.Fork} {s : Yul.State} {op : Operation .Yul}
-    {args : List UInt256} (extra : ℕ) :
+    {args : List UInt256} (extra : Nat) :
     yulStepTotalGas fork s op args ≤ yulStepTotalGas fork s op args + extra :=
   Nat.le_add_right _ _
 
@@ -224,7 +222,7 @@ theorem yulStepTotalGas_log34_le (fork : EVM.Fork) (s : Yul.State) (args : List 
   exact Nat.add_le_add_right (clogPure_topic_monotone _ (by decide)) _
 
 theorem yulStepTotalGas_log_topic_monotone (fork : EVM.Fork) (s : Yul.State) (args : List UInt256)
-    {n : ℕ} (hn : n < 4) :
+    {n : Nat} (hn : n < 4) :
     yulStepTotalGas fork s ([.LOG0, .LOG1, .LOG2, .LOG3, .LOG4][n]'(Nat.lt_trans hn (by decide))) args ≤
       yulStepTotalGas fork s
         ([.LOG0, .LOG1, .LOG2, .LOG3, .LOG4][n + 1]'(Nat.succ_lt_succ hn)) args := by

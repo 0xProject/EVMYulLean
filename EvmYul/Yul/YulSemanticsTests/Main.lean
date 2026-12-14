@@ -1,4 +1,5 @@
 import EvmYul.Yul.Interpreter
+import EvmYul.Yul.WellScoped
 import EvmYul.Yul.YulNotation
 
 namespace EvmYul
@@ -7,10 +8,10 @@ namespace Yul
 
 open Ast SizeLemmas
 
-def callerAddressUInt256 : UInt256 := ⟨1⟩
-def storageAddressUInt256 : UInt256 := ⟨2⟩
-def caller2AddressUInt256 : UInt256 := ⟨3⟩
-def storage2AddressUInt256 : UInt256 := ⟨4⟩
+def callerAddressUInt256 : UInt256 := ⟨101⟩
+def storageAddressUInt256 : UInt256 := ⟨102⟩
+def caller2AddressUInt256 : UInt256 := ⟨103⟩
+def storage2AddressUInt256 : UInt256 := ⟨104⟩
 def callerAddress := AccountAddress.ofUInt256 callerAddressUInt256
 def storageAddress := AccountAddress.ofUInt256 storageAddressUInt256
 def caller2Address := AccountAddress.ofUInt256 caller2AddressUInt256
@@ -39,7 +40,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -329,7 +330,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 finalize_allocation(expr_mpos, sub(_1, expr_mpos))
                 let _2 := mload(expr_mpos)
                 let _3 := gas()
-                pop(callcode(_3,  4, 0, add(expr_mpos,  0x20),  _2, 0, 0))
+                pop(callcode(_3,  104, 0, add(expr_mpos,  0x20),  _2, 0, 0))
                 pop(extract_returndata())
             }
             
@@ -348,7 +349,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 finalize_allocation(expr_55_mpos, sub(_1, expr_55_mpos))
                 let _2 := mload(expr_55_mpos)
                 let _3 := gas()
-                pop(delegatecall(_3,  4,  add(expr_55_mpos,  0x20),  _2, 0, 0))
+                pop(delegatecall(_3,  104,  add(expr_55_mpos,  0x20),  _2, 0, 0))
                 pop(extract_returndata())
             }
         
@@ -379,7 +380,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -594,7 +595,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 mstore(_2,  shl(224, 0x6057361d))
                 let _3 := abi_encode_uint256(add(_2, 4), var_v)
                 let _4 := gas()
-                let _5 := call(_4,  2,  0, _2, sub(_3, _2), _2, 0)
+                let _5 := call(_4,  102,  0, _2, sub(_3, _2), _2, 0)
                 if iszero(_5) { revert_forward() }
                 if _5
                 {
@@ -607,7 +608,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 mstore(_7,  shl(224, 0x2e64cec1))
                 let _8 := add(_7,  4)
                 let _9 := gas()
-                let _10 := call(_9,  2,  0,  _7, sub( _8,  _7), _7, 32)
+                let _10 := call(_9,  102,  0,  _7, sub( _8,  _7), _7, 32)
                 if iszero(_10) { revert_forward() }
                 let expr
                 if _10
@@ -656,7 +657,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -940,7 +941,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 finalize_allocation(expr_105_mpos, sub(_3, expr_105_mpos))
                 let _4 := mload(expr_105_mpos)
                 let _5 := gas()
-                pop(staticcall(_5,  2,  add(expr_105_mpos, _1), _4, 0, 0))
+                pop(staticcall(_5,  102,  add(expr_105_mpos, _1), _4, 0, 0))
                 let expr_106_component_2_mpos := extract_returndata()
                 let _6 := mload( expr_106_component_2_mpos)
                 let expr := abi_decode_uint256_fromMemory(add(expr_106_component_2_mpos, _1), add(add(expr_106_component_2_mpos,  _6),  _1))
@@ -989,7 +990,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
           <f
           function fun_testStoreAndRetrieveExternal(var_v)
             {
-                let _1 := extcodesize( 2)
+                let _1 := extcodesize( 102)
                 if iszero(_1)
                 {
                     revert_error_0cc013b6b3b6beabea4e3a74a6d380f0df81852ca99887912475e1f66b2a2c20()
@@ -998,7 +999,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 mstore(_2,  shl(224, 0x6057361d))
                 let _3 := abi_encode_uint256(add(_2, 4), var_v)
                 let _4 := gas()
-                let _5 := call(_4,  2,  0, _2, sub(_3, _2), _2, 0)
+                let _5 := call(_4,  102,  0, _2, sub(_3, _2), _2, 0)
                 if iszero(_5) { revert_forward() }
                 if _5
                 {
@@ -1011,7 +1012,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 mstore(_7,  shl(224, 0x2e64cec1))
                 let _8 := add(_7,  4)
                 let _9 := gas()
-                let _10 := call(_9,  2,  0,  _7, sub( _8,  _7), _7, 32)
+                let _10 := call(_9,  102,  0,  _7, sub( _8,  _7), _7, 32)
                 if iszero(_10) { revert_forward() }
                 let expr
                 if _10
@@ -1042,7 +1043,7 @@ functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefini
                 finalize_allocation(expr_mpos, sub(_2, expr_mpos))
                 let _3 := mload(expr_mpos)
                 let _4 := gas()
-                pop(staticcall(_4,  2,  add(expr_mpos, _1), _3, 0, 0))
+                pop(staticcall(_4,  102,  add(expr_mpos, _1), _3, 0, 0))
                 let expr_component_mpos := extract_returndata()
                 let _5 := mload( expr_component_mpos)
                 let expr := abi_decode_uint256_fromMemory(add(expr_component_mpos, _1), add(add(expr_component_mpos,  _5),  _1))
@@ -1074,7 +1075,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -1218,7 +1219,7 @@ def stateEg₂ : Yul.State :=
   
 def test₂ :=
   let expr : Expr := .Call (Sum.inr "fun_testStaticRetrieve") []
-  match (exec 99 (.ExprStmtCall expr) .none stateEg₂) with
+  match (exec 99 (.Let ["_ret"] (.some expr)) .none stateEg₂) with
   | .error e => repr e
   | .ok s => s!"{s.toSharedState.accountMap.toList.map (fun (a : AccountAddress × Account .Yul) => repr a.1 ++ " " ++ repr a.2.storage.toList)}"
 
@@ -1227,7 +1228,7 @@ static-mode violation of the child frame only (EIP-214): the STATICCALL returns 
 empty returndata, and the caller's ABI decoding of that empty returndata reverts. -/
 def test₃ :=
   let expr : Expr := .Call (Sum.inr "fun_testStaticStore") [.Lit ⟨42⟩]
-  match (exec 99 (.ExprStmtCall expr) .none stateEg₂) with
+  match (exec 99 (.Let ["_ret"] (.some expr)) .none stateEg₂) with
   | .error e => repr e
   | .ok s => s!"{s.toSharedState.accountMap.toList.map (fun (a : AccountAddress × Account .Yul) => repr a.1 ++ " " ++ repr a.2.storage.toList)}"
 
@@ -1536,7 +1537,7 @@ def callExtraArgsRejectedTest : Bool :=
     | _ => false
 
 /-- When `activeWords = 2²⁵¹`, `activeWords ⋅ 32` wraps to `0` in `UInt256`, while `lookupMemory`
-compares in `ℕ` and still reads byte 0. -/
+compares in `Nat` and still reads byte 0. -/
 def lookupMemoryHighActiveWordsTest : Bool := Id.run do
   let base := stateEg₁.toSharedState
   let parent := { base with
@@ -1549,6 +1550,195 @@ def lookupMemoryHighActiveWordsTest : Bool := Id.run do
     afterCall.activeWords.toNat == 2 ^ 251 &&
     afterCall.toMachineState.lookupMemory ⟨0⟩ == UInt256.ofNat (11 * 2 ^ 248)
 
+/-- Leaving a function before assigning every return variable returns `0` for unassigned slots
+without panicking. -/
+def leaveUnassignedReturnTest : Bool :=
+  let fEarly : FunctionDefinition := <f
+    function early(flag) -> a, b {
+      a := 7
+      if flag { leave }
+      b := 9
+    }
+  >
+  let code : YulContract := {
+    dispatcher := <s { } >,
+    functions := (∅ : Std.TreeMap YulFunctionName FunctionDefinition compare).insert "early" fEarly
+  }
+  let base := stateEg₁.toSharedState
+  let owner := base.executionEnv.codeOwner
+  let acct : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let sh := { base with accountMap := base.accountMap.insert owner acct }
+  let earlyOk :=
+    match exec 40 (<s { let x, y := early(1) } >) .none (.Ok sh ∅) with
+    | .ok s => s.lookup? "x" == some ⟨7⟩ && s.lookup? "y" == some ⟨0⟩
+    | .error _ => false
+  let fullOk :=
+    match exec 40 (<s { let x, y := early(0) } >) .none (.Ok sh ∅) with
+    | .ok s => s.lookup? "x" == some ⟨7⟩ && s.lookup? "y" == some ⟨9⟩
+    | .error _ => false
+  earlyOk && fullOk
+
+/-- `for` loops execute `post` after `continue`, exit the loop on `break`, and exit the enclosing
+function without running `post` on `leave`. -/
+def forLoopControlFlowTest : Bool :=
+  let fLoop : FunctionDefinition := <f
+    function loopSum(stopAt) -> acc {
+      let i := 0
+      for { } lt(i, 6) { i := add(i, 1) } {
+        if eq(i, 2) { continue }
+        if eq(i, stopAt) { break }
+        if eq(i, 4) { leave }
+        acc := add(acc, i)
+      }
+      acc := add(acc, 100)
+    }
+  >
+  let code : YulContract := {
+    dispatcher := <s { } >,
+    functions := (∅ : Std.TreeMap YulFunctionName FunctionDefinition compare).insert "loopSum" fLoop
+  }
+  let base := stateEg₁.toSharedState
+  let owner := base.executionEnv.codeOwner
+  let acct : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let sh := { base with accountMap := base.accountMap.insert owner acct }
+  let breakOk :=
+    match call 200 [⟨4⟩] (.some "loopSum") .none (.Ok sh ∅) with
+    | .ok (_, [res]) => res == ⟨104⟩
+    | _ => false
+  let leaveOk :=
+    match call 200 [⟨99⟩] (.some "loopSum") .none (.Ok sh ∅) with
+    | .ok (_, [res]) => res == ⟨4⟩
+    | _ => false
+  breakOk && leaveOk
+
+/-- A `switch` without a `default` branch falls through unchanged when no case matches. -/
+def defaultlessSwitchFallthroughTest : Bool :=
+  let prog : Stmt := <s {
+    let x := 10
+    switch x
+    case 1 { x := 100 }
+    case 2 { x := 200 }
+    x := add(x, 5)
+  } >
+  match exec 40 prog .none stateEg₁ with
+  | .ok s => s.lookup? "x" == some ⟨15⟩
+  | .error _ => false
+
+/-- `selfdestruct` halts execution before subsequent statements and follows EIP-6780: only
+contracts in `createdAccounts` enter `selfDestructSet` and burn self-targeted balances. -/
+def selfdestructEip6780Test : Bool :=
+  let base := stateEg₁.toSharedState
+  let selfAddr := base.executionEnv.codeOwner
+  let benLit : Literal := ⟨50⟩
+  let benAddr := AccountAddress.ofUInt256 benLit
+  let benAcct : Account .Yul := { (Inhabited.default : Account .Yul) with balance := ⟨250⟩ }
+  let shBase := { base with accountMap := base.accountMap.insert benAddr benAcct }
+  let progToOther : Stmt := <s {
+    selfdestruct(50)
+    sstore(0, 99)
+  } >
+  let progToSelf : Stmt := <s {
+    selfdestruct(101)
+    sstore(0, 99)
+  } >
+  let slot0 (sh : SharedState .Yul) : UInt256 :=
+    (sh.accountMap.get? selfAddr).option ⟨0⟩ (fun a => a.storage.getD ⟨0⟩ ⟨0⟩)
+  let balOf (sh : SharedState .Yul) (a : AccountAddress) : UInt256 :=
+    (sh.accountMap.get? a).option ⟨0⟩ (·.balance)
+  let notCreatedOtherOk :=
+    match exec 40 progToOther .none (.Ok shBase ∅) with
+    | .error (.YulHalt (.Ok after _) _) =>
+      slot0 after == ⟨0⟩ &&
+      !after.substate.selfDestructSet.contains selfAddr &&
+      after.substate.accessedAccounts.contains benAddr &&
+      balOf after selfAddr == ⟨0⟩ &&
+      balOf after benAddr == ⟨1250⟩
+    | _ => false
+  let notCreatedSelfOk :=
+    match exec 40 progToSelf .none (.Ok shBase ∅) with
+    | .error (.YulHalt (.Ok after _) _) =>
+      slot0 after == ⟨0⟩ &&
+      !after.substate.selfDestructSet.contains selfAddr &&
+      after.substate.accessedAccounts.contains selfAddr &&
+      balOf after selfAddr == ⟨1000⟩
+    | _ => false
+  let shCreated := { shBase with createdAccounts := shBase.createdAccounts.insert selfAddr }
+  let createdOtherOk :=
+    match exec 40 progToOther .none (.Ok shCreated ∅) with
+    | .error (.YulHalt (.Ok after _) _) =>
+      slot0 after == ⟨0⟩ &&
+      after.substate.selfDestructSet.contains selfAddr &&
+      after.substate.accessedAccounts.contains benAddr &&
+      balOf after selfAddr == ⟨0⟩ &&
+      balOf after benAddr == ⟨1250⟩
+    | _ => false
+  let createdSelfOk :=
+    match exec 40 progToSelf .none (.Ok shCreated ∅) with
+    | .error (.YulHalt (.Ok after _) _) =>
+      slot0 after == ⟨0⟩ &&
+      after.substate.selfDestructSet.contains selfAddr &&
+      after.substate.accessedAccounts.contains selfAddr &&
+      balOf after selfAddr == ⟨0⟩
+    | _ => false
+  notCreatedOtherOk && notCreatedSelfOk && createdOtherOk && createdSelfOk
+
+/-- Yul `staticcall` executes pure precompiles `0x04` (`identity`) and `0x05` (`expmod`, with the
+EIP-7823 1024-byte length cap) and fails closed on opaque precompiles such as `0x01` (`ecrecover`). -/
+def precompileStaticCallTest : Bool :=
+  let base := stateEg₁.toSharedState
+  let idParent := { base with memory := ⟨#[10, 20, 30, 40]⟩ }
+  let idArgs := callArgs .STATICCALL ⟨4⟩ ⟨0⟩ ⟨0⟩ ⟨4⟩ ⟨64⟩ ⟨4⟩
+  let identityOk :=
+    match primCall 40 (.Ok idParent ∅) .STATICCALL idArgs with
+    | .ok (.Ok after _, [status]) =>
+      status == ⟨1⟩ &&
+      after.returnData.data == #[10, 20, 30, 40] &&
+      (after.memory.readWithoutPadding 64 4).data == #[10, 20, 30, 40] &&
+      after.substate.accessedAccounts.contains (AccountAddress.ofNat 4)
+    | _ => false
+  let expInput : ByteArray :=
+    (⟨1⟩ : UInt256).toByteArray ++
+    (⟨1⟩ : UInt256).toByteArray ++
+    (⟨1⟩ : UInt256).toByteArray ++
+    ⟨#[3, 4, 5]⟩
+  let expParent := { base with memory := expInput }
+  let expArgs := callArgs .STATICCALL ⟨5⟩ ⟨0⟩ ⟨0⟩ (.ofNat expInput.size) ⟨128⟩ ⟨1⟩
+  let expmodOk :=
+    match primCall 40 (.Ok expParent ∅) .STATICCALL expArgs with
+    | .ok (.Ok after _, [status]) =>
+      status == ⟨1⟩ &&
+      after.returnData.data == #[1] &&
+      (after.memory.readWithoutPadding 128 1).data == #[1] &&
+      after.substate.accessedAccounts.contains (AccountAddress.ofNat 5)
+    | _ => false
+  let bigInput : ByteArray :=
+    (⟨1025⟩ : UInt256).toByteArray ++
+    (⟨1⟩ : UInt256).toByteArray ++
+    (⟨1⟩ : UInt256).toByteArray
+  let bigParent := { base with memory := bigInput, returnData := ⟨#[77]⟩ }
+  let bigArgs := callArgs .STATICCALL ⟨5⟩ ⟨0⟩ ⟨0⟩ (.ofNat bigInput.size) ⟨128⟩ ⟨1⟩
+  let expmodTooBigOk :=
+    match primCall 40 (.Ok bigParent ∅) .STATICCALL bigArgs with
+    | .ok (.Ok after _, [status]) =>
+      status == ⟨0⟩ &&
+      after.returnData.data == #[] &&
+      after.substate.accessedAccounts.contains (AccountAddress.ofNat 5)
+    | _ => false
+  let ecArgs := callArgs .STATICCALL ⟨1⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩ ⟨0⟩
+  let ecrecoverFailClosed :=
+    match primCall 40 (.Ok base ∅) .STATICCALL ecArgs with
+    | .error .InvalidInstruction => true
+    | _ => false
+  identityOk && expmodOk && expmodTooBigOk && ecrecoverFailClosed
+
+#guard WellScoped (<s { { let x := 1 } { let x := 2 } } >)
+#guard ¬ WellScoped (<s { let x := 1 { let x := 2 } } >)
+#guard ¬ WellScoped (<s { x := 1 } >)
+#guard ¬ WellScoped (<s { for { } 1 { break } { } } >)
+#guard WellScoped (<s { let i := 0 for { } lt(i, 3) { i := add(i, 1) } { if eq(i, 1) { continue } break } } >)
+#guard ¬ WellScoped (<s { leave } >)
+#guard (<f function okLeave(x) -> r { r := x leave } >).WellScoped
+
 end Yul
 
 end EvmYul
@@ -1556,7 +1746,6 @@ end EvmYul
 open EvmYul.Yul
 
 -- Run this test via `lake exe yulSemanticsTests`; it exits with status 1 if any check fails.
--- `#eval` cannot run the test because it uses the foreign function interface for `ByteArray.zeroes`.
 
 /-- Print `name: actual -- Success|Failure` and return whether `actual = expected`. -/
 def check (name actual expected : String) : IO Bool := do
@@ -1567,11 +1756,11 @@ def check (name actual expected : String) : IO Bool := do
 def main : IO UInt32 := do
   let mut results : Array Bool := #[]
   for action in [
-    check "test₁" s!"{test₁}" "[1 [(0, 42)], 2 [(0, 42)], 3 [], 4 []]",
-    check "test₂" s!"{test₂}" "[1 [], 2 [(0, 21)], 3 [(0, 21)], 4 []]",
+    check "test₁" s!"{test₁}" "[101 [(0, 42)], 102 [(0, 42)], 103 [], 104 []]",
+    check "test₂" s!"{test₂}" "[101 [], 102 [(0, 21)], 103 [(0, 21)], 104 []]",
     check "test₃" s!"{test₃}" "Revert",
-    check "test₄" s!"{test₄}" "[1 [], 2 [(0, 5)], 3 [], 4 []]",
-    check "test₅" s!"{test₅}" "[1 [], 2 [(0, 5)], 3 [], 4 []]",
+    check "test₄" s!"{test₄}" "[101 [], 102 [(0, 5)], 103 [], 104 []]",
+    check "test₅" s!"{test₅}" "[101 [], 102 [(0, 5)], 103 [], 104 []]",
     check "test₆" s!"{test₆}" "InvalidMemoryAccess",
     check "test₇" s!"{test₇}" "ok",
     check "test₈" s!"{test₈}" "Revert [0, 0, 0, 0]",
@@ -1590,7 +1779,12 @@ def main : IO UInt32 := do
     ("callcodeStaticValueTest", callcodeStaticValueTest),
     ("callZeroValueAndTransferTest", callZeroValueAndTransferTest),
     ("callExtraArgsRejectedTest", callExtraArgsRejectedTest),
-    ("lookupMemoryHighActiveWordsTest", lookupMemoryHighActiveWordsTest)
+    ("lookupMemoryHighActiveWordsTest", lookupMemoryHighActiveWordsTest),
+    ("leaveUnassignedReturnTest", leaveUnassignedReturnTest),
+    ("forLoopControlFlowTest", forLoopControlFlowTest),
+    ("defaultlessSwitchFallthroughTest", defaultlessSwitchFallthroughTest),
+    ("selfdestructEip6780Test", selfdestructEip6780Test),
+    ("precompileStaticCallTest", precompileStaticCallTest)
   ] do
     results := results.push (← check name (toString ok) "true")
   let failures := results.foldl (fun n ok => if ok then n else n + 1) 0

@@ -191,7 +191,7 @@ def serializeInstr : Operation .EVM → UInt8
   | .Log l          => serializeLogInstr l
   | .System s       => serializeSysInstr s
 
-def δ : Operation .EVM → Option ℕ
+def δ : Operation .EVM → Option Nat
   | .STOP           => some 0
   | .ADD            => some 2
   | .MUL            => some 2
@@ -311,7 +311,7 @@ def δ : Operation .EVM → Option ℕ
   | .INVALID        => none
   | .SELFDESTRUCT   => some 1
 
-def α : Operation .EVM → Option ℕ
+def α : Operation .EVM → Option Nat
   | .STOP => some 0
   | .ADD => some 1
   | .MUL => some 1
@@ -589,6 +589,21 @@ def parseInstr : UInt8 → Option (Operation .EVM)
   | 0xfe => some .INVALID
   | 0xff => some .SELFDESTRUCT
   | _    => some .INVALID -- `INVALID` behaves just like any other invalid instruction
+
+theorem parseInstr_serializeInstr (o : Operation .EVM) :
+    parseInstr (serializeInstr o) = some o := by
+  cases o with
+  | StopArith a => cases a <;> rfl
+  | CompBit e => cases e <;> rfl
+  | Keccak k => cases k; rfl
+  | Env e => cases e <;> rfl
+  | Block b => cases b <;> rfl
+  | StackMemFlow m => cases m <;> rfl
+  | Push p => cases p <;> rfl
+  | Dup d => cases d <;> rfl
+  | Exchange e => cases e <;> rfl
+  | Log l => cases l <;> rfl
+  | System s => cases s <;> rfl
 
 end EVM
 

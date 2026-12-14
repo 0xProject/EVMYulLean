@@ -25,105 +25,107 @@ variable {expr arg : Expr}
 -- ============================================================================
 
 @[simp]
-lemma Zero.zero_le {n : ℕ} : Zero.zero ≤ n := by ring_nf; exact Nat.zero_le _
-
-@[simp]
-lemma List.zero_lt_sizeOf : 0 < sizeOf xs
+theorem List.zero_lt_sizeOf : 0 < sizeOf xs
 := by
-  rcases xs <;> simp
+  rcases xs <;> simp +arith
 
 @[simp]
-lemma List.reverseAux_size : sizeOf (List.reverseAux args args') = sizeOf args + sizeOf args' - 1 := by
+theorem List.reverseAux_size : sizeOf (List.reverseAux args args') = sizeOf args + sizeOf args' - 1 := by
   induction args generalizing args' with
-    | nil => simp
+    | nil => simp [List.reverseAux]
     | cons z zs ih =>
-      aesop (config := {warnOnNonterminal := false}); omega
+      simp only [List.reverseAux, ih, List.cons.sizeOf_spec]
+      omega
 
 @[simp]
-lemma List.reverse_size : sizeOf (args.reverse) = sizeOf args := by
+theorem List.reverse_size : sizeOf (args.reverse) = sizeOf args := by
   unfold List.reverse
   rw [List.reverseAux_size]
-  simp
+  simp +arith
 
 /--
   Expressions have positive size.
--/ 
+-/
 @[simp]
-lemma Expr.zero_lt_sizeOf : 0 < sizeOf expr := by
-  rcases expr <;> simp
+theorem Expr.zero_lt_sizeOf : 0 < sizeOf expr := by
+  rcases expr <;> simp +arith
 
 @[simp]
-lemma Stmt.sizeOf_stmt_ne_0 : sizeOf stmt ≠ 0 := by cases stmt <;> aesop
+theorem Stmt.sizeOf_stmt_ne_0 : sizeOf stmt ≠ 0 := by
+  cases stmt <;> simp +arith
 
 /--
   Statements have positive size.
 -/
 @[simp]
-lemma Stmt.zero_lt_sizeOf : 0 < sizeOf stmt := by
-  have : sizeOf stmt ≠ 0 := by simp
+theorem Stmt.zero_lt_sizeOf : 0 < sizeOf stmt := by
+  have : sizeOf stmt ≠ 0 := Stmt.sizeOf_stmt_ne_0
   omega
 
 /--
   Lists of expressions have positive size.
 -/
 @[simp]
-lemma Expr.zero_lt_sizeOf_List : 0 < sizeOf exprs := by
-  have : sizeOf exprs ≠ 0 := by cases exprs <;> aesop
-  omega
+theorem Expr.zero_lt_sizeOf_List : 0 < sizeOf exprs := by
+  cases exprs <;> simp +arith
 
 @[simp]
-lemma Expr.sizeOf_head_lt_sizeOf_List : sizeOf expr < sizeOf (expr :: exprs) := by
+theorem Expr.sizeOf_head_lt_sizeOf_List : sizeOf expr < sizeOf (expr :: exprs) := by
   simp +arith
 
 @[simp]
-lemma Expr.sizeOf_tail_lt_sizeOf_List : sizeOf exprs < sizeOf (expr :: exprs) := by
-  simp
+theorem Expr.sizeOf_tail_lt_sizeOf_List : sizeOf exprs < sizeOf (expr :: exprs) := by
+  simp +arith
 
 /--
   Lists of statements have positive size.
 -/
 @[simp]
-lemma Stmt.zero_lt_sizeOf_List : 0 < sizeOf stmts := by cases stmts <;> aesop
+theorem Stmt.zero_lt_sizeOf_List : 0 < sizeOf stmts := by
+  cases stmts <;> simp +arith
 
 /--
   Function definitions have positive size.
 -/
 @[simp]
-lemma FunctionDefinition.zero_lt_sizeOf : 0 < sizeOf f := by cases f; aesop
+theorem FunctionDefinition.zero_lt_sizeOf : 0 < sizeOf f := by
+  cases f; simp +arith
 
 @[simp]
-lemma Expr.sizeOf_args_lt_sizeOf_Call : sizeOf args < sizeOf (Call (Sum.inr fName) args) := by
-  simp
+theorem Expr.sizeOf_args_lt_sizeOf_Call : sizeOf args < sizeOf (Call (Sum.inr fName) args) := by
+  simp +arith
 
 @[simp]
-lemma Expr.sizeOf_args_lt_sizeOf_PrimCall : sizeOf args < sizeOf (Call (Sum.inl prim) args) := by
-  simp
+theorem Expr.sizeOf_args_lt_sizeOf_PrimCall : sizeOf args < sizeOf (Call (Sum.inl prim) args) := by
+  simp +arith
 
 /--
   The size of the body of a function is less than the size of the function itself.
 -/
 @[simp]
-lemma FunctionDefinition.sizeOf_body_lt_sizeOf : sizeOf (body f) < sizeOf f := by unfold body; aesop
+theorem FunctionDefinition.sizeOf_body_lt_sizeOf : sizeOf (body f) < sizeOf f := by
+  cases f; simp +arith [body]
 
-lemma FunctionDefinition.sizeOf_body_succ_lt_sizeOf : sizeOf (FunctionDefinition.body f) + 1 < sizeOf f := by
+theorem FunctionDefinition.sizeOf_body_succ_lt_sizeOf : sizeOf (FunctionDefinition.body f) + 1 < sizeOf f := by
   cases f
-  unfold body
-  simp +arith
-  exact le_add_right List.zero_lt_sizeOf
+  simp only [body, FunctionDefinition.Def.sizeOf_spec]
+  have h := @List.zero_lt_sizeOf Identifier ‹_›
+  omega
 
 /--
   The size of the head of a list of statements is less than the size of a block containing the whole list.
 -/
 @[simp]
-lemma Stmt.sizeOf_head_lt_sizeOf : sizeOf stmt < sizeOf (Block (stmt :: stmts)) := by
+theorem Stmt.sizeOf_head_lt_sizeOf : sizeOf stmt < sizeOf (Block (stmt :: stmts)) := by
   simp only [Block.sizeOf_spec, List.cons.sizeOf_spec]
-  linarith
+  omega
 
 /--
   The size of the head of a list of statements is less than the size of a block containing the whole list.
 -/
 @[simp]
-lemma Stmt.sizeOf_head_lt_sizeOf_tail : sizeOf (Block stmts) < sizeOf (Block (stmt :: stmts)) := by simp
+theorem Stmt.sizeOf_head_lt_sizeOf_tail : sizeOf (Block stmts) < sizeOf (Block (stmt :: stmts)) := by
+  simp +arith
 
 end
 

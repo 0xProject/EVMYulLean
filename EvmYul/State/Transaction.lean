@@ -1,14 +1,8 @@
-import Mathlib.Data.List.AList
-
 import EvmYul.UInt256
 import EvmYul.Wheels
-import EvmYul.State.TrieRoot
-import Conform.Wheels
 import EvmYul.State.Substate
 
 namespace EvmYul
-
-open Std (TreeMap TreeSet)
 
 -- "All transaction types specify a number of common fields:"
 /--
@@ -30,7 +24,7 @@ structure Transaction.Base where
   r               : ByteArray
   s               : ByteArray
   data            : ByteArray
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
 
 -- "EIP-2930 (type 1) and EIP-1559 (type 2) transactions also have:""
 /--
@@ -43,7 +37,7 @@ structure Transaction.WithAccessList where
   chainId : UInt256
   accessList : List (AccountAddress × Array UInt256)
   yParity : UInt256
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
 
 -- "type 0 and type 1 transactions specify gas price as a single value:"
 /--
@@ -52,7 +46,7 @@ deriving BEq, Repr
 -/
 structure Transaction.WithGasPrice where
   gasPrice : UInt256
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
 
 -- Legacy transactions do not have an `accessList`, while `chainId` and `yParity` for legacy transactions are combined into a single value:
 /--
@@ -69,7 +63,7 @@ Type 0: `LegacyTransaction`. Section 4.3.
 -/
 structure LegacyTransaction extends Transaction.Base, Transaction.WithGasPrice where
   w: UInt256
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
 
 /-- Type 1: `AccessListTransaction`
 - `nonce`     `n`
@@ -86,7 +80,7 @@ deriving BEq, Repr
 -/
 structure AccessListTransaction
   extends Transaction.Base, Transaction.WithAccessList, Transaction.WithGasPrice
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
 
 /--
 Type 2: `DynamicFeeTransaction`
@@ -106,18 +100,47 @@ Type 2: `DynamicFeeTransaction`
 structure DynamicFeeTransaction extends Transaction.Base, Transaction.WithAccessList where
   maxFeePerGas         : UInt256
   maxPriorityFeePerGas : UInt256
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
 
 structure BlobTransaction extends DynamicFeeTransaction where
   maxFeePerBlobGas  : UInt256
   blobVersionedHashes : List ByteArray
-deriving BEq, Repr
+deriving BEq, Inhabited, Repr
+
+structure AuthorizationTuple where
+  chainId : UInt256
+  address : AccountAddress
+  nonce   : UInt256
+  yParity : UInt256
+  r       : ByteArray
+  s       : ByteArray
+deriving BEq, Inhabited, Repr
+
+def AuthorizationTuple.nonceFitsFormat (t : AuthorizationTuple) : Bool :=
+  t.nonce.toNat < 2 ^ 64
+
+def AuthorizationTuple.yParityFitsFormat (t : AuthorizationTuple) : Bool :=
+  t.yParity.toNat < 2 ^ 8
+
+def AuthorizationTuple.rFitsFormat (t : AuthorizationTuple) : Bool :=
+  t.r.size ≤ 32 && fromByteArrayBigEndian t.r < UInt256.size
+
+def AuthorizationTuple.sFitsFormat (t : AuthorizationTuple) : Bool :=
+  t.s.size ≤ 32 && fromByteArrayBigEndian t.s < UInt256.size
+
+def AuthorizationTuple.hasValidFormat (t : AuthorizationTuple) : Bool :=
+  t.nonceFitsFormat && t.yParityFitsFormat && t.rFitsFormat && t.sFitsFormat
+
+structure SetCodeTransaction extends DynamicFeeTransaction where
+  authorizationList : List AuthorizationTuple
+deriving BEq, Inhabited, Repr
 
 inductive Transaction where
   | legacy  : LegacyTransaction → Transaction
   | access  : AccessListTransaction → Transaction
   | dynamic : DynamicFeeTransaction → Transaction
   | blob    : BlobTransaction → Transaction
+  | setCode : SetCodeTransaction → Transaction
 deriving BEq, Repr
 
 def Transaction.base : Transaction → Transaction.Base
@@ -125,33 +148,26 @@ def Transaction.base : Transaction → Transaction.Base
   | access t => t.toBase
   | dynamic t => t.toBase
   | blob t => t.toBase
+  | setCode t => t.toBase
 
 def Transaction.getAccessList : Transaction → List (AccountAddress × Array UInt256)
   | legacy _ => []
   | access t => t.accessList
   | dynamic t => t.accessList
   | blob t => t.accessList
+  | setCode t => t.accessList
 
 def Transaction.type : Transaction → UInt8
   | .legacy  _ => 0
   | .access  _ => 1
   | .dynamic _ => 2
   | .blob _ => 3
-
-def Transaction.toBlobs (t : ℕ × ByteArray) : Option (String × String) := do
-  let rlpᵢ ← RLP (.𝔹 (BE t.1))
-  let rlp := t.2
-  pure (EvmYul.toHex rlpᵢ, EvmYul.toHex rlp)
-
-def Transaction.computeTrieRoot (ts : Array ByteArray) : Option ByteArray := do
-  match Array.mapM Transaction.toBlobs ((Array.range ts.size).zip ts) with
-    | none => .none
-    | some ws => (ByteArray.ofBlob (blobComputeTrieRoot ws)).toOption
+  | .setCode _ => 4
 
 structure TransactionReceipt where
   type                     : UInt8     /- R_x -/
   statusCode               : Bool      /- R_z -/
-  cumulativeGasUsedInBlock : ℕ         /- R_u -/
+  cumulativeGasUsedInBlock : Nat         /- R_u -/
   bloomFilter              : ByteArray /- R_b -/
   logSeries                : LogSeries /- R_l -/
 deriving BEq, Inhabited, Repr
@@ -164,17 +180,6 @@ def L_R : TransactionReceipt → 𝕋
     , .𝔹 bloomFilter
     , logSeries.to𝕋
     ]
-
-def TransactionReceipt.toBlobs (w : ℕ × ByteArray) : Option (String × String) := do
-  let rlpᵢ ← RLP (.𝔹 (BE w.1))
-  let rlp ← w.2
-  pure (EvmYul.toHex rlpᵢ, EvmYul.toHex rlp)
-
--- EIP-4895
-def TransactionReceipt.computeTrieRoot (ws : Array ByteArray) : Option ByteArray := do
-  match Array.mapM TransactionReceipt.toBlobs ((Array.range ws.size).zip ws) with
-    | none => .none
-    | some ws => (ByteArray.ofBlob (blobComputeTrieRoot ws)).toOption
 
 def TransactionReceipt.toTrieValue (r : TransactionReceipt) : ByteArray :=
   let rlp := Option.get! ∘ RLP ∘ L_R <| r

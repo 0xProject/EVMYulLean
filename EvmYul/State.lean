@@ -1,12 +1,9 @@
-import Std.Data.TreeMap
 import Std.Data.TreeSet
-import Mathlib.Data.Finset.Basic
 
 import EvmYul.State.ExecutionEnv
 import EvmYul.State.Substate
 import EvmYul.State.Account
 import EvmYul.State.Block
-import EvmYul.State.Substate
 import EvmYul.State.Transaction
 
 import EvmYul.Maps.AccountMap
@@ -27,7 +24,7 @@ The `State`. Section 9.3.
 structure State (τ : OperationType) where
   accountMap          : AccountMap τ
   σ₀                  : AccountMap .EVM
-  totalGasUsedInBlock : ℕ
+  totalGasUsedInBlock : Nat
   transactionReceipts  : Array TransactionReceipt
   substate            : Substate
   executionEnv        : ExecutionEnv τ

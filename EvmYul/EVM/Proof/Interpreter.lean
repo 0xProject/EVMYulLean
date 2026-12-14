@@ -32,9 +32,9 @@ endings complete the picture: a `REVERT`, an exceptional halt detected by `Z`,
 and an instruction whose own execution fails. -/
 
 /-- An `X`-run followed by a `REVERT` determines `X`'s result. -/
-theorem XRuns.X_revert {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.X_revert {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre halting mid post : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
-    {gasCost : ℕ} {o : ByteArray}
+    {gasCost : Nat} {o : ByteArray}
     (hrun : XRuns validJumps fuel pre trace (rem + 1) halting)
     (hdec : decodeAt halting = (w, arg))
     (hZ : Z validJumps w halting = .ok (mid, gasCost))
@@ -46,7 +46,7 @@ theorem XRuns.X_revert {validJumps : Array UInt256} {fuel rem : ℕ} {trace : Li
   exact X_succ_of_revert hdec hZ hstep hH hw
 
 /-- An `X`-run that reaches an instruction `Z` rejects raises that exception. -/
-theorem XRuns.X_exception {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.X_exception {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre halting : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
     {e : EVM.ExecutionException}
     (hrun : XRuns validJumps fuel pre trace (rem + 1) halting)
@@ -58,9 +58,9 @@ theorem XRuns.X_exception {validJumps : Array UInt256} {fuel rem : ℕ} {trace :
 
 /-- An `X`-run that reaches an instruction whose execution fails propagates that
 failure. -/
-theorem XRuns.X_stepError {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.X_stepError {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre halting mid : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
-    {gasCost : ℕ} {e : EVM.ExecutionException}
+    {gasCost : Nat} {e : EVM.ExecutionException}
     (hrun : XRuns validJumps fuel pre trace (rem + 1) halting)
     (hdec : decodeAt halting = (w, arg))
     (hZ : Z validJumps w halting = .ok (mid, gasCost))
@@ -77,31 +77,31 @@ go.  Each constructor carries the side conditions *and* the resulting value of
 that branch. -/
 
 /-- The complete case analysis of one iteration of `X` at fuel `fuel + 1`. -/
-inductive XOneStep (validJumps : Array UInt256) (fuel : ℕ) (pre : State) : Prop
+inductive XOneStep (validJumps : Array UInt256) (fuel : Nat) (pre : State) : Prop
   /-- `Z` rejects the instruction. -/
   | exception (e : EVM.ExecutionException)
       (hZ : Z validJumps (decodeAt pre).1 pre = .error e)
       (hX : X (fuel + 1) validJumps pre = .error e)
   /-- `Z` accepts but the instruction itself fails. -/
-  | stepError (mid : State) (gasCost : ℕ) (e : EVM.ExecutionException)
+  | stepError (mid : State) (gasCost : Nat) (e : EVM.ExecutionException)
       (hZ : Z validJumps (decodeAt pre).1 pre = .ok (mid, gasCost))
       (hstep : Step fuel gasCost (decodeAt pre) mid (.error e))
       (hX : X (fuel + 1) validJumps pre = .error e)
   /-- The instruction does not halt, so `X` continues at one less fuel. -/
-  | progress (mid post : State) (gasCost : ℕ)
+  | progress (mid post : State) (gasCost : Nat)
       (hZ : Z validJumps (decodeAt pre).1 pre = .ok (mid, gasCost))
       (hstep : StepOk fuel gasCost (decodeAt pre) mid post)
       (hH : H post.toMachineState (decodeAt pre).1 = none)
       (hX : X (fuel + 1) validJumps pre = X fuel validJumps post)
   /-- The instruction halts normally. -/
-  | halt (mid post : State) (gasCost : ℕ) (o : ByteArray)
+  | halt (mid post : State) (gasCost : Nat) (o : ByteArray)
       (hZ : Z validJumps (decodeAt pre).1 pre = .ok (mid, gasCost))
       (hstep : StepOk fuel gasCost (decodeAt pre) mid post)
       (hH : H post.toMachineState (decodeAt pre).1 = some o)
       (hw : (decodeAt pre).1 ≠ .REVERT)
       (hX : X (fuel + 1) validJumps pre = .ok (.success post o))
   /-- The instruction is `REVERT`. -/
-  | revert (mid post : State) (gasCost : ℕ) (o : ByteArray)
+  | revert (mid post : State) (gasCost : Nat) (o : ByteArray)
       (hZ : Z validJumps (decodeAt pre).1 pre = .ok (mid, gasCost))
       (hstep : StepOk fuel gasCost (decodeAt pre) mid post)
       (hH : H post.toMachineState (decodeAt pre).1 = some o)
@@ -111,7 +111,7 @@ inductive XOneStep (validJumps : Array UInt256) (fuel : ℕ) (pre : State) : Pro
 /-- Every iteration of `X` at positive fuel falls into exactly one of the five
 cases, so the decomposition theorems of `Execution` are complete and not merely
 sound. -/
-theorem X_succ_complete (validJumps : Array UInt256) (fuel : ℕ) (pre : State) :
+theorem X_succ_complete (validJumps : Array UInt256) (fuel : Nat) (pre : State) :
     XOneStep validJumps fuel pre := by
   cases hZ : Z validJumps (decodeAt pre).1 pre with
   | error e => exact .exception e hZ (X_succ_of_Z_error rfl hZ)
@@ -139,7 +139,7 @@ reason.  `XStuck` names the configurations where it *cannot* be extended, and
 
 /-- At fuel `rem` from `post`, `X` takes no further non-halting iteration: either
 the fuel is gone, or the next instruction halts or raises. -/
-def XStuck (validJumps : Array UInt256) (rem : ℕ) (post : State) : Prop :=
+def XStuck (validJumps : Array UInt256) (rem : Nat) (post : State) : Prop :=
   ∀ fuel', rem = fuel' + 1 → ∀ next, ¬ XStep validJumps fuel' post next
 
 theorem XStuck.zero (validJumps : Array UInt256) (post : State) : XStuck validJumps 0 post := by
@@ -149,8 +149,8 @@ theorem XStuck.zero (validJumps : Array UInt256) (post : State) : XStuck validJu
 /-- **Every `X` execution is a maximal run followed by a stuck configuration.**
 The run carries the instructions it executed, each with the fuel and gas `X`
 spent on it, and `X`'s result is the result at the configuration it stops in. -/
-theorem X_decompose (validJumps : Array UInt256) (fuel : ℕ) (pre : State) :
-    ∃ (trace : List Labelled) (rem : ℕ) (post : State),
+theorem X_decompose (validJumps : Array UInt256) (fuel : Nat) (pre : State) :
+    ∃ (trace : List Labelled) (rem : Nat) (post : State),
       XRuns validJumps fuel pre trace rem post ∧
       X fuel validJumps pre = X rem validJumps post ∧
       XStuck validJumps rem post := by
@@ -171,7 +171,7 @@ theorem X_decompose (validJumps : Array UInt256) (fuel : ℕ) (pre : State) :
 exhaustion, by an exception, or by one halting instruction.  The `progress` case
 of `X_succ_complete` is impossible here, which is what makes `X_decompose`'s run
 maximal. -/
-theorem XStuck.X_terminal {validJumps : Array UInt256} {rem : ℕ} {post : State}
+theorem XStuck.X_terminal {validJumps : Array UInt256} {rem : Nat} {post : State}
     (h : XStuck validJumps rem post) :
     (rem = 0 ∧ X rem validJumps post = .error .OutOfFuel) ∨
     (∃ e, Z validJumps (decodeAt post).1 post = .error e ∧
@@ -202,8 +202,8 @@ theorem XStuck.X_terminal {validJumps : Array UInt256} {rem : ℕ} {post : State
 
 /-- `X`'s fuel is spent entirely on the instructions of its maximal run and on
 whatever the terminal configuration has left. -/
-theorem X_runs_terminal (validJumps : Array UInt256) (fuel : ℕ) (pre : State) :
-    ∃ (trace : List Labelled) (rem : ℕ) (post : State),
+theorem X_runs_terminal (validJumps : Array UInt256) (fuel : Nat) (pre : State) :
+    ∃ (trace : List Labelled) (rem : Nat) (post : State),
       XRuns validJumps fuel pre trace rem post ∧
       trace.length + rem = fuel ∧
       X fuel validJumps pre = X rem validJumps post ∧
@@ -262,7 +262,7 @@ variable {createdAccounts : Std.TreeSet AccountAddress compare} {genesisBlockHea
 /-- **`Ξ` is `X` on a fresh state.**  This is the whole content of the
 transaction-level interpreter, and every `X`-level theorem transports across
 it. -/
-theorem Ξ_succ_eq (fuel : ℕ) (createdAccounts : Std.TreeSet AccountAddress compare)
+theorem Ξ_succ_eq (fuel : Nat) (createdAccounts : Std.TreeSet AccountAddress compare)
     (genesisBlockHeader : BlockHeader) (blocks : ProcessedBlocks) (σ σ₀ : AccountMap .EVM)
     (g : UInt256) (A : Substate) (I : ExecutionEnv .EVM) :
     Ξ (fuel + 1) createdAccounts genesisBlockHeader blocks σ σ₀ g A I
@@ -281,20 +281,20 @@ theorem Ξ_succ_eq (fuel : ℕ) (createdAccounts : Std.TreeSet AccountAddress co
   | error e => rfl
   | ok result => cases result <;> rfl
 
-theorem Ξ_succ_of_X_error {fuel : ℕ} {e : EVM.ExecutionException}
+theorem Ξ_succ_of_X_error {fuel : Nat} {e : EVM.ExecutionException}
     (hX : X fuel (xiJumps I) (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I)
       = .error e) :
     Ξ (fuel + 1) createdAccounts genesisBlockHeader blocks σ σ₀ g A I = .error e := by
   rw [Ξ_succ_eq, hX]; rfl
 
-theorem Ξ_succ_of_X_success {fuel : ℕ} {s : State} {o : ByteArray}
+theorem Ξ_succ_of_X_success {fuel : Nat} {s : State} {o : ByteArray}
     (hX : X fuel (xiJumps I) (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I)
       = .ok (.success s o)) :
     Ξ (fuel + 1) createdAccounts genesisBlockHeader blocks σ σ₀ g A I
       = .ok (.success (s.createdAccounts, s.accountMap, s.gasAvailable, s.substate) o) := by
   rw [Ξ_succ_eq, hX]; rfl
 
-theorem Ξ_succ_of_X_revert {fuel : ℕ} {g' : UInt256} {o : ByteArray}
+theorem Ξ_succ_of_X_revert {fuel : Nat} {g' : UInt256} {o : ByteArray}
     (hX : X fuel (xiJumps I) (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I)
       = .ok (.revert g' o)) :
     Ξ (fuel + 1) createdAccounts genesisBlockHeader blocks σ σ₀ g A I = .ok (.revert g' o) := by
@@ -307,7 +307,7 @@ how the machine got to its last instruction, and that instruction decides what
 the transaction reports. -/
 
 /-- A run that spends all of `Ξ`'s fuel without halting runs out of fuel. -/
-theorem Ξ_of_XRuns_outOfFuel {fuel : ℕ} {trace : List Labelled} {post : State}
+theorem Ξ_of_XRuns_outOfFuel {fuel : Nat} {trace : List Labelled} {post : State}
     (hrun : XRuns (xiJumps I) fuel
       (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I) trace 0 post) :
     Ξ (fuel + 1) createdAccounts genesisBlockHeader blocks σ σ₀ g A I = .error .OutOfFuel :=
@@ -315,9 +315,9 @@ theorem Ξ_of_XRuns_outOfFuel {fuel : ℕ} {trace : List Labelled} {post : State
 
 /-- A run ending in a normal halt: `Ξ` reports the observable part of the final
 machine state together with the returned data. -/
-theorem Ξ_of_XRuns_success {fuel rem : ℕ} {trace : List Labelled}
+theorem Ξ_of_XRuns_success {fuel rem : Nat} {trace : List Labelled}
     {halting mid final : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
-    {gasCost : ℕ} {o : ByteArray}
+    {gasCost : Nat} {o : ByteArray}
     (hrun : XRuns (xiJumps I) fuel
       (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I) trace (rem + 1) halting)
     (hdec : decodeAt halting = (w, arg))
@@ -331,9 +331,9 @@ theorem Ξ_of_XRuns_success {fuel rem : ℕ} {trace : List Labelled}
   Ξ_succ_of_X_success (hrun.X_success hdec hZ hstep hH hw)
 
 /-- A run ending in a `REVERT`: `Ξ` reports the revert and discards the state. -/
-theorem Ξ_of_XRuns_revert {fuel rem : ℕ} {trace : List Labelled}
+theorem Ξ_of_XRuns_revert {fuel rem : Nat} {trace : List Labelled}
     {halting mid final : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
-    {gasCost : ℕ} {o : ByteArray}
+    {gasCost : Nat} {o : ByteArray}
     (hrun : XRuns (xiJumps I) fuel
       (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I) trace (rem + 1) halting)
     (hdec : decodeAt halting = (w, arg))
@@ -346,7 +346,7 @@ theorem Ξ_of_XRuns_revert {fuel rem : ℕ} {trace : List Labelled}
   Ξ_succ_of_X_revert (hrun.X_revert hdec hZ hstep hH hw)
 
 /-- A run reaching an instruction `Z` rejects: `Ξ` raises that exception. -/
-theorem Ξ_of_XRuns_exception {fuel rem : ℕ} {trace : List Labelled} {halting : State}
+theorem Ξ_of_XRuns_exception {fuel rem : Nat} {trace : List Labelled} {halting : State}
     {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {e : EVM.ExecutionException}
     (hrun : XRuns (xiJumps I) fuel
       (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I) trace (rem + 1) halting)
@@ -357,8 +357,8 @@ theorem Ξ_of_XRuns_exception {fuel rem : ℕ} {trace : List Labelled} {halting 
 
 /-- A run reaching an instruction whose execution fails: `Ξ` propagates the
 failure. -/
-theorem Ξ_of_XRuns_stepError {fuel rem : ℕ} {trace : List Labelled} {halting mid : State}
-    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : ℕ}
+theorem Ξ_of_XRuns_stepError {fuel rem : Nat} {trace : List Labelled} {halting mid : State}
+    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : Nat}
     {e : EVM.ExecutionException}
     (hrun : XRuns (xiJumps I) fuel
       (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I) trace (rem + 1) halting)
@@ -372,10 +372,10 @@ theorem Ξ_of_XRuns_stepError {fuel rem : ℕ} {trace : List Labelled} {halting 
 run is a real `XRuns` carrying its instructions, its length accounts for exactly
 the fuel spent, and the configuration it stops in takes no further iteration —
 so by `XStuck.X_terminal` the transaction is out of fuel, raises, or halts. -/
-theorem Ξ_decompose (fuel : ℕ) (createdAccounts : Std.TreeSet AccountAddress compare)
+theorem Ξ_decompose (fuel : Nat) (createdAccounts : Std.TreeSet AccountAddress compare)
     (genesisBlockHeader : BlockHeader) (blocks : ProcessedBlocks) (σ σ₀ : AccountMap .EVM)
     (g : UInt256) (A : Substate) (I : ExecutionEnv .EVM) :
-    ∃ (trace : List Labelled) (rem : ℕ) (post : State),
+    ∃ (trace : List Labelled) (rem : Nat) (post : State),
       XRuns (xiJumps I) fuel
         (xiState createdAccounts genesisBlockHeader blocks σ σ₀ g A I) trace rem post ∧
       trace.length + rem = fuel ∧
@@ -400,9 +400,7 @@ The witness is symbolic in the account map, substate and execution environment �
 only the code is fixed — so it does not depend on evaluating a concrete machine
 state. -/
 
-theorem C'_STOP (s : State) : C' s .STOP = 0 := by
-  simp [C', InstructionGasGroups.Wcopy, InstructionGasGroups.Wextaccount,
-    InstructionGasGroups.Wzero, GasConstants.Gzero]
+theorem C'_STOP (s : State) : C' s .STOP = 0 := rfl
 
 /-- `STOP` touches no memory, so it expands none. -/
 theorem memoryExpansionCost_STOP (s : State) : memoryExpansionCost s .STOP = 0 := by
@@ -413,19 +411,17 @@ theorem memoryExpansionCost_STOP (s : State) : memoryExpansionCost s .STOP = 0 :
 theorem Z_STOP (validJumps : Array UInt256) (pre : State) (hstack : pre.stack.length ≤ 1024) :
     Z validJumps .STOP pre
       = .ok ({pre with gasAvailable := pre.gasAvailable - UInt256.ofNat 0}, 0) := by
-  simp only [Z, W, memoryExpansionCost_STOP, C'_STOP]
-  rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-  simp only [δ, α, Operation.isCreate, reduceIte, reduceCtorEq, false_and, Bind.bind, Except.bind,
-    pure, Except.pure]
+  simp only [Z, X_Z, X_W, δ, α, Option.getD, Nat.not_lt_zero,
+    memoryExpansionCost_STOP, C'_STOP, Operation.isCreate, reduceIte, reduceCtorEq, false_and]
   simp [hstack]
 
 /-- The state a `STOP` leaves behind: this instruction's gas paid, and the return
 data cleared. -/
-def stopPost (gasCost : ℕ) (pre : State) : State :=
+def stopPost (gasCost : Nat) (pre : State) : State :=
   { stepPre gasCost pre with
       toMachineState := (stepPre gasCost pre).toMachineState.setReturnData .empty }
 
-theorem step_STOP (fuel gasCost : ℕ) (pre : State) :
+theorem step_STOP (fuel gasCost : Nat) (pre : State) :
     StepOk (fuel + 1) gasCost (.STOP, none) pre (stopPost gasCost pre) := rfl
 
 @[simp] theorem H_STOP (μ : MachineState) : H μ .STOP = some .empty := rfl
@@ -445,7 +441,7 @@ def xiStopped (createdAccounts : Std.TreeSet AccountAddress compare)
 /-- **`Ξ` really does halt successfully.**  Calling into an account with no code
 succeeds with empty output, which instantiates `Ξ_of_XRuns_success` and with it
 the whole conditional `Ξ` API. -/
-theorem Ξ_empty_code (fuel : ℕ) (createdAccounts : Std.TreeSet AccountAddress compare)
+theorem Ξ_empty_code (fuel : Nat) (createdAccounts : Std.TreeSet AccountAddress compare)
     (genesisBlockHeader : BlockHeader) (blocks : ProcessedBlocks) (σ σ₀ : AccountMap .EVM)
     (g : UInt256) (A : Substate) (I : ExecutionEnv .EVM) (hcode : I.code = ByteArray.empty) :
     Ξ (fuel + 3) createdAccounts genesisBlockHeader blocks σ σ₀ g A I

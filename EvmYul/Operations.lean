@@ -1,11 +1,7 @@
 import EvmYul.UInt256
 import EvmYul.MachineState
 
-import Mathlib.Data.Finmap
-
 namespace EvmYul
-
-set_option autoImplicit true
 
 inductive OperationType where
   | Yul
@@ -171,7 +167,7 @@ inductive KOp : OperationType → Type where
     KECCAK256: compute KECCAK256 hash
     δ:2 ; α: 1
   -/
-  | protected KECCAK256 : KOp τ
+  | protected KECCAK256 {τ : OperationType} : KOp τ
   deriving DecidableEq, Repr
 
 /--
@@ -182,84 +178,84 @@ inductive EOp : OperationType → Type where
     ADDRESS: get the address of current executing account
     δ:0 ; α: 1
   -/
-  | protected ADDRESS : EOp τ
+  | protected ADDRESS {τ : OperationType} : EOp τ
   /--
     BALANCE: get the balance of an input account
     δ:1 ; α: 1
   -/
-  | protected BALANCE : EOp τ
+  | protected BALANCE {τ : OperationType} : EOp τ
   /--
     ORIGIN: get execution origination address
     δ:0 ; α: 1
   -/
-  | protected ORIGIN : EOp τ
+  | protected ORIGIN {τ : OperationType} : EOp τ
   /--
     CALLER: returns the caller address
     δ: 0 ; α: 1
   -/
-  | protected CALLER : EOp τ
+  | protected CALLER {τ : OperationType} : EOp τ
   /--
     CALLVALUE: get deposited value by the instruction / transaction
     responsible for this execution.
     δ: 0 ; α: 1
   -/
-  | protected CALLVALUE : EOp τ
+  | protected CALLVALUE {τ : OperationType} : EOp τ
   /--
     CALLDATALOAD: get input data of current environment
     δ: 1 ;  α: 1
   -/
-  | protected CALLDATALOAD : EOp τ
+  | protected CALLDATALOAD {τ : OperationType} : EOp τ
   /--
     CALLDATASIZE: get size of input data in current environment
     δ: 0 ; α: 1
   -/
-  | protected CALLDATASIZE : EOp τ
+  | protected CALLDATASIZE {τ : OperationType} : EOp τ
   /--
     CALLDATACOPY: copy input data from environment to memory
     δ: 3 ; α: 0
   -/
-  | protected CALLDATACOPY : EOp τ
-  /--
-    CODESIZE: get the size of code running in current environment
-    δ:0 ; α: 1
-  -/
-  | protected GASPRICE : EOp τ
-  /--
-    CODECOPY: Copy code running in current environment to memory
-    δ: 3 ; α: 0
-  -/
-  | protected CODESIZE : EOp τ
+  | protected CALLDATACOPY {τ : OperationType} : EOp τ
   /--
     GASPRICE: Gas price in current execution environment
     δ: 0 ; α: 1
   -/
-  | protected CODECOPY : EOp τ
+  | protected GASPRICE {τ : OperationType} : EOp τ
+  /--
+    CODESIZE: get the size of code running in current environment
+    δ: 0 ; α: 1
+  -/
+  | protected CODESIZE {τ : OperationType} : EOp τ
+  /--
+    CODECOPY: Copy code running in current environment to memory
+    δ: 3 ; α: 0
+  -/
+  | protected CODECOPY {τ : OperationType} : EOp τ
   /--
     EXTCODESIZE: get the size of an account's code
     δ:1 ; α: 1
   -/
-  | protected EXTCODESIZE : EOp τ
+  | protected EXTCODESIZE {τ : OperationType} : EOp τ
   /--
     EXTCODECOPY: copy an account's code to memory
     δ: 4 ; α: 0
   -/
-  | protected EXTCODECOPY : EOp τ
+  | protected EXTCODECOPY {τ : OperationType} : EOp τ
   /--
     RETURNDATASIZE: get the size of output data from the previous call
                     from the current environment.
     δ: 0 ; α: 1
   -/
-  | protected RETURNDATASIZE : EOp τ
+  | protected RETURNDATASIZE {τ : OperationType} : EOp τ
   /--
     RETURNDATACOPY: copy output data from previous call to memory
     δ: 3 ; α: 0
   -/
-  | protected RETURNDATACOPY : EOp τ
+  | protected RETURNDATACOPY {τ : OperationType} : EOp τ
   /--
     EXTCODEHASH: get hash of an account's code
     δ: 1 ; α: 1
   -/
-  | protected EXTCODEHASH : EOp τ
+  | protected EXTCODEHASH {τ : OperationType} : EOp τ
   deriving DecidableEq, Repr
 
 /--
@@ -270,41 +266,41 @@ inductive BOp : OperationType → Type where
     BLOCKHASH: get the hash of one of the 256 most recent blocks
     δ:1 ; α: 1
   -/
-  | protected BLOCKHASH : BOp τ
+  | protected BLOCKHASH {τ : OperationType} : BOp τ
   /--
     COINBASE: get current's block beneficiary address
     δ: 0 ; α: 1
   -/
-  | protected COINBASE : BOp τ
+  | protected COINBASE {τ : OperationType} : BOp τ
   /--
     TIMESTAMP: get current block's timestamp
     δ: 0 ; α: 1
   -/
-  | protected TIMESTAMP : BOp τ
+  | protected TIMESTAMP {τ : OperationType} : BOp τ
   /--
     NUMBER: get current block's number
     δ: 0 ; α: 1
   -/
-  | protected NUMBER : BOp τ
-  | protected PREVRANDAO : BOp τ
+  | protected NUMBER {τ : OperationType} : BOp τ
+  | protected PREVRANDAO {τ : OperationType} : BOp τ
   /--
     GASLIMIT: get the gas limit for the current block
     δ: 0 ; α: 1
   -/
-  | protected GASLIMIT : BOp τ
+  | protected GASLIMIT {τ : OperationType} : BOp τ
   /--
     CHAINID: returns the chainid, β
     δ: 0 ; α: 1
   -/
-  | protected CHAINID : BOp τ
+  | protected CHAINID {τ : OperationType} : BOp τ
   /--
     SELFBALANCE: get the balance of the current executing account
     δ: 0 ; α: 1
   -/
-  | protected SELFBALANCE : BOp τ
-  | protected BASEFEE : BOp τ
-  | protected BLOBHASH : BOp τ
-  | protected BLOBBASEFEE : BOp τ
+  | protected SELFBALANCE {τ : OperationType} : BOp τ
+  | protected BASEFEE {τ : OperationType} : BOp τ
+  | protected BLOBHASH {τ : OperationType} : BOp τ
+  | protected BLOBBASEFEE {τ : OperationType} : BOp τ
   deriving DecidableEq, Repr
 
 /--
@@ -315,32 +311,32 @@ inductive SMSFOp : OperationType → Type where
     POP: remove an item from the stack
     δ: 1 ; α: 0
   -/
-  | protected POP : SMSFOp τ
+  | protected POP {τ : OperationType} : SMSFOp τ
   /--
     MLOAD: load word from memory
     δ: 1 ; α: 1
   -/
-  | protected MLOAD : SMSFOp τ
+  | protected MLOAD {τ : OperationType} : SMSFOp τ
   /--
     MSTORE: save word in memory
     δ: 2 ; α: 0
   -/
-  | protected MSTORE : SMSFOp τ
+  | protected MSTORE {τ : OperationType} : SMSFOp τ
   /--
     SLOAD: load word from storage
     δ: 1 ; α: 1
   -/
-  | protected SLOAD : SMSFOp τ
+  | protected SLOAD {τ : OperationType} : SMSFOp τ
   /--
     SSTORE: Save word to storage
     δ:2 ; α: 0
   -/
-  | protected SSTORE : SMSFOp τ
+  | protected SSTORE {τ : OperationType} : SMSFOp τ
   /--
     MSTORE8: save byte in memory
     δ: 2 ; α: 0
   -/
-  | protected MSTORE8 : SMSFOp τ
+  | protected MSTORE8 {τ : OperationType} : SMSFOp τ
   /--
     JUMP: modify program counter
     δ:1 ; α: 0
@@ -360,12 +356,12 @@ inductive SMSFOp : OperationType → Type where
     MSIZE: get the size of active memory in bytes
     δ: 0 ; α: 1
   -/
-  | protected MSIZE : SMSFOp τ
+  | protected MSIZE {τ : OperationType} : SMSFOp τ
   /--
     GAS: get the amount of available gas
     δ: 0 ; α: 1
   -/
-  | protected GAS : SMSFOp τ
+  | protected GAS {τ : OperationType} : SMSFOp τ
   /--
     JUMPDEST: mark a valid destination for jumps
     δ: 0 ; α: 0
@@ -377,20 +373,20 @@ inductive SMSFOp : OperationType → Type where
     TLOAD: load word from transient memory
     δ: 1 ; α: 1
   -/
-  | protected TLOAD : SMSFOp τ
+  | protected TLOAD {τ : OperationType} : SMSFOp τ
   /--
     EIP-1153
     https://eips.ethereum.org/EIPS/eip-1153
     TSTORE: Save word to transient memory
     δ: 2 ; α: 0
   -/
-  | protected TSTORE : SMSFOp τ
+  | protected TSTORE {τ : OperationType} : SMSFOp τ
   /--
     EIPS-5656
     MCOPY: copy memory areas
     δ: 3 ; α: 0
   -/
-  | protected MCOPY : SMSFOp τ  deriving DecidableEq, Repr
+  | protected MCOPY {τ : OperationType} : SMSFOp τ  deriving DecidableEq, Repr
 
 /--
   Push operations.
@@ -495,11 +491,11 @@ inductive ExOp : Type where
     δ: n + 2 ; α : 0
 -/
 inductive LOp : OperationType → Type where
-  | protected LOG0 : LOp τ
-  | protected LOG1 : LOp τ
-  | protected LOG2 : LOp τ
-  | protected LOG3 : LOp τ
-  | protected LOG4 : LOp τ
+  | protected LOG0 {τ : OperationType} : LOp τ
+  | protected LOG1 {τ : OperationType} : LOp τ
+  | protected LOG2 {τ : OperationType} : LOp τ
+  | protected LOG3 {τ : OperationType} : LOp τ
+  | protected LOG4 {τ : OperationType} : LOp τ
   deriving DecidableEq, Repr
 
 /--
@@ -510,54 +506,54 @@ inductive SOp : OperationType → Type where
     CREATE: create a new account with associated code
     δ: 3 ; α: 1
   -/
-  | protected CREATE : SOp τ
+  | protected CREATE {τ : OperationType} : SOp τ
   /--
     CALL: message call into an account
     δ: 7 ; α: 1
   -/
-  | protected CALL : SOp τ
+  | protected CALL {τ : OperationType} : SOp τ
   /--
     CALLCODE: message call into this account with an alternative account's code
     δ: 7 ; α: 1
   -/
-  | protected CALLCODE : SOp τ
+  | protected CALLCODE {τ : OperationType} : SOp τ
   /--
     RETURN: Halt execution returning output data
     δ: 2 ; α: 0
   -/
-  | protected RETURN : SOp τ
+  | protected RETURN {τ : OperationType} : SOp τ
   /--
     DELEGATECALL: message call into this account with an alternative account's code
                   but persisting the current values for sender and value
     δ: 6 ; α: 1
   -/
-  | protected DELEGATECALL : SOp τ
+  | protected DELEGATECALL {τ : OperationType} : SOp τ
   /--
     CREATE2: create a new account with associated code
     δ: 4 ; α: 1
   -/
-  | protected CREATE2 : SOp τ
+  | protected CREATE2 {τ : OperationType} : SOp τ
   /--
     STATICCALL: static message call into an account
     δ: 6 ; α: 1
   -/
-  | protected STATICCALL : SOp τ
+  | protected STATICCALL {τ : OperationType} : SOp τ
   /--
     REVERT: halt execution reverting state changes but returning data and remaining gas
     δ: 2 ; α: 0
   -/
-  | protected REVERT : SOp τ
+  | protected REVERT {τ : OperationType} : SOp τ
   /--
     INVALID: invalid opcode
     δ: ∅ ; α: ∅
   -/
-  | protected INVALID : SOp τ
+  | protected INVALID {τ : OperationType} : SOp τ
   /--
     SELFDESTRUCT: halt and send entire balance to target.
     Deprecated; see EIP-6780
     δ: 1 ; α: 0
   -/
-  | protected SELFDESTRUCT : SOp τ
+  | protected SELFDESTRUCT {τ : OperationType} : SOp τ
   deriving DecidableEq, Repr
 
 end Operation
@@ -567,17 +563,17 @@ end Operation
 open Operation
 
 inductive Operation : OperationType → Type where
-  | protected StopArith    : SAOp   τ → Operation τ
-  | protected CompBit      : CBLOp  τ → Operation τ
-  | protected Keccak       : KOp    τ → Operation τ
-  | protected Env          : EOp    τ → Operation τ
-  | protected Block        : BOp    τ → Operation τ
-  | protected StackMemFlow : SMSFOp τ → Operation τ
+  | protected StopArith    {τ : OperationType} : SAOp   τ → Operation τ
+  | protected CompBit      {τ : OperationType} : CBLOp  τ → Operation τ
+  | protected Keccak       {τ : OperationType} : KOp    τ → Operation τ
+  | protected Env          {τ : OperationType} : EOp    τ → Operation τ
+  | protected Block        {τ : OperationType} : BOp    τ → Operation τ
+  | protected StackMemFlow {τ : OperationType} : SMSFOp τ → Operation τ
   | protected Push         : POp      → Operation .EVM
   | protected Dup          : DOp      → Operation .EVM
   | protected Exchange     : ExOp     → Operation .EVM
-  | protected Log          : LOp    τ → Operation τ
-  | protected System       : SOp    τ → Operation τ
+  | protected Log          {τ : OperationType} : LOp    τ → Operation τ
+  | protected System       {τ : OperationType} : SOp    τ → Operation τ
   deriving DecidableEq, Repr
 namespace Operation
 

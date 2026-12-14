@@ -11,7 +11,7 @@ namespace Yul
 open EvmYul.EVM GasConstants
 
 /-- Total, pure dynamic gas schedule for Yul primitive operations bridged to `EvmYul.EVM.Gas`. -/
-def yulPrimOpDynamicGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) (args : List UInt256) : ℕ :=
+def yulPrimOpDynamicGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) (args : List UInt256) : Nat :=
   let a0 : UInt256 := args[0]?.getD ⟨0⟩
   let a1 : UInt256 := args[1]?.getD ⟨0⟩
   let a2 : UInt256 := args[2]?.getD ⟨0⟩
@@ -69,13 +69,22 @@ def yulPrimOpDynamicGas (fork : EVM.Fork) (s : Yul.State) (op : Operation .Yul) 
   | .BLOCKHASH => Gblockhash
   | .BLOBHASH => HASH_OPCODE_GAS
   | .INVALID => shared.toMachineState.gasAvailable.toNat
-  | _ => Gverylow
+  | .CREATE => Gcreate + R a2.toNat
+  | .CREATE2 => Gcreate + Gkeccak256word * ((a2.toNat + 31) / 32) + R a2.toNat
+  | .CALL =>
+    Ccall (AccountAddress.ofUInt256 a1) (AccountAddress.ofUInt256 a1) a2 a0 σ shared.toMachineState A fork
+  | .CALLCODE =>
+    Ccall (AccountAddress.ofUInt256 a1) I.codeOwner a2 a0 σ shared.toMachineState A fork
+  | .DELEGATECALL =>
+    Ccall (AccountAddress.ofUInt256 a1) I.codeOwner ⟨0⟩ a0 σ shared.toMachineState A fork
+  | .STATICCALL =>
+    Ccall (AccountAddress.ofUInt256 a1) (AccountAddress.ofUInt256 a1) ⟨0⟩ a0 σ shared.toMachineState A fork
 
 example (fork : EVM.Fork) (s : Yul.State) (args : List UInt256) :
     yulPrimOpDynamicGas fork s .CLZ args = 5 := rfl
 
 /-- Total memory expansion gas cost for Yul primitive operations using `memoryExpansionCostPure`. -/
-def yulMemoryExpansionGas (s : Yul.State) (op : Operation .Yul) (args : List UInt256) : ℕ :=
+def yulMemoryExpansionGas (s : Yul.State) (op : Operation .Yul) (args : List UInt256) : Nat :=
   let aw := s.toMachineState.activeWords
   let a0 := (args[0]?.getD (⟨0⟩ : UInt256)).toNat
   let a1 := (args[1]?.getD (⟨0⟩ : UInt256)).toNat
@@ -84,12 +93,13 @@ def yulMemoryExpansionGas (s : Yul.State) (op : Operation .Yul) (args : List UIn
   let a4 := (args[4]?.getD (⟨0⟩ : UInt256)).toNat
   let a5 := (args[5]?.getD (⟨0⟩ : UInt256)).toNat
   let a6 := (args[6]?.getD (⟨0⟩ : UInt256)).toNat
-  let regions : List (ℕ × ℕ) :=
+  let regions : List (Nat × Nat) :=
     match op with
     | .KECCAK256 | .LOG0 | .LOG1 | .LOG2 | .LOG3 | .LOG4 | .RETURN | .REVERT => [(a0, a1)]
     | .CALLDATACOPY | .CODECOPY | .RETURNDATACOPY => [(a0, a2)]
     | .MCOPY => [(max a0 a1, a2)]
-    | .EXTCODECOPY | .CREATE | .CREATE2 => [(a1, a3)]
+    | .EXTCODECOPY => [(a1, a3)]
+    | .CREATE | .CREATE2 => [(a1, a2)]
     | .MLOAD | .MSTORE => [(a0, 32)]
     | .MSTORE8 => [(a0, 1)]
     | .CALL | .CALLCODE => [(a3, a4), (a5, a6)]
@@ -99,7 +109,7 @@ def yulMemoryExpansionGas (s : Yul.State) (op : Operation .Yul) (args : List UIn
 
 /-- Deduct `cost` gas from `s.toMachineState.gasAvailable`, throwing `.OutOfFuel` when
     `s.toMachineState.gasAvailable.toNat < cost`. -/
-def consumeYulGas (s : Yul.State) (cost : ℕ) : Except Yul.Exception Yul.State :=
+def consumeYulGas (s : Yul.State) (cost : Nat) : Except Yul.Exception Yul.State :=
   let avail := s.toMachineState.gasAvailable.toNat
   if cost ≤ avail then
     let m' := { s.toMachineState with gasAvailable := UInt256.ofNat (avail - cost) }
@@ -108,11 +118,11 @@ def consumeYulGas (s : Yul.State) (cost : ℕ) : Except Yul.Exception Yul.State 
     .error .OutOfFuel
 
 /-- `consumeYulGas` returns `.error .OutOfFuel` if and only if `gasAvailable.toNat < cost`. -/
-theorem consumeYulGas_outOfFuel_iff (s : Yul.State) (cost : ℕ) :
+theorem consumeYulGas_outOfFuel_iff (s : Yul.State) (cost : Nat) :
     consumeYulGas s cost = .error .OutOfFuel ↔ s.toMachineState.gasAvailable.toNat < cost := by
   unfold consumeYulGas
   dsimp
-  split_ifs with h
+  split <;> rename_i h
   · simp [Nat.not_lt.mpr h]
   · simp [Nat.lt_of_not_ge h]
 

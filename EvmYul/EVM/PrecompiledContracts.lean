@@ -1,19 +1,16 @@
-import Mathlib.Data.Nat.Log
-
 import EvmYul.Maps.AccountMap
 import EvmYul.UInt256
 import EvmYul.State.Substate
 import EvmYul.State.ExecutionEnv
 import EvmYul.EVM.Exception
 import EvmYul.Wheels
+import EvmYul.PurePrecompiles
 
 import EvmYul.EllipticCurves
-import EvmYul.SHA256
 import EvmYul.RIP160
 import EvmYul.BN_ADD
 import EvmYul.BN_MUL
 import EvmYul.SNARKV
-import EvmYul.BLAKE2_F
 import EvmYul.PointEval
 import EvmYul.SpongeHash.Keccak256
 
@@ -29,7 +26,7 @@ def Ξ_ECREC
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ := 3000
+  let gᵣ : Nat := 3000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -39,19 +36,18 @@ def Ξ_ECREC
     let v := d.readBytes 32 32
     let r := d.readBytes 64 32
     let s := d.readBytes 96 32
-    let v' : ℕ := fromByteArrayBigEndian v
-    let r' : ℕ := fromByteArrayBigEndian r
-    let s' : ℕ := fromByteArrayBigEndian s
-    let o :=
+    let v' : Nat := fromByteArrayBigEndian v
+    let r' : Nat := fromByteArrayBigEndian r
+    let s' : Nat := fromByteArrayBigEndian s
+    let o : ByteArray :=
       if v' < 27 || 28 < v' || r' = 0 || r' >= secp256k1n || s' = 0 || s' >= secp256k1n then
         .empty
       else
         match ECDSARECOVER h ⟨#[.ofNat v' - 27]⟩ r s with
           | .ok s =>
-              ffi.ByteArray.zeroes ⟨12⟩ ++ (EvmYul.SpongeHash.Keccak256.keccak256 s).extract 12 32
-          | .error e =>
-            dbg_trace s!"Ξ_ECREC failed: {e}"
-            .empty
+              (⟨Array.replicate 12 0⟩ : ByteArray) ++
+                (EvmYul.SpongeHash.Keccak256.keccak256 s).extract 12 32
+          | .error _ => .empty
     (true, σ, g - .ofNat gᵣ, A, o)
 
 def Ξ_SHA256
@@ -62,7 +58,7 @@ def Ξ_SHA256
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ :=
+  let gᵣ : Nat :=
     let l := I.calldata.size
     let ceil := ( l + 31 ) / 32
     60 + 12 * ceil
@@ -73,9 +69,7 @@ def Ξ_SHA256
     let o :=
       match ffi.SHA256 I.calldata with
         | .ok s => s
-        | .error e =>
-          dbg_trace s!"Ξ_SHA56 failed: {e}"
-          .empty
+        | .error _ => .empty
     (true, σ, g - .ofNat gᵣ, A, o)
 
 def Ξ_RIP160
@@ -86,7 +80,7 @@ def Ξ_RIP160
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ :=
+  let gᵣ : Nat :=
     let l := I.calldata.size
     let ceil := ( l + 31 ) / 32
     600 + 120 * ceil
@@ -97,9 +91,7 @@ def Ξ_RIP160
     let o :=
       match RIP160 I.calldata with
         | .ok s => s
-        | .error e =>
-          dbg_trace s!"Ξ_RIP160 failed: {e}"
-          .empty
+        | .error _ => .empty
     (true, σ, g - .ofNat gᵣ, A, o)
 
 def Ξ_ID
@@ -110,7 +102,7 @@ def Ξ_ID
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ :=
+  let gᵣ : Nat :=
     let l := I.calldata.size
     let ceil := ( l + 31 ) / 32
     15 + 3 * ceil
@@ -121,99 +113,35 @@ def Ξ_ID
     let o := I.calldata
     (true, σ, g - .ofNat gᵣ, A, o)
 
-def nat_of_slice
-  (B: ByteArray)
-  (start: ℕ)
-  (width: ℕ) : ℕ
-:=
-  let slice := B.readWithoutPadding start width
-  let padding := width - slice.size
-  fromByteArrayBigEndian slice <<< (8 * padding)
+abbrev nat_of_slice := PurePrecompiles.nat_of_slice
 
-def expModAux (m : ℕ) (a : ℕ) (c : ℕ) : ℕ → ℕ
-  | 0 => a % m
-  | n@(k + 1) =>
-    if n % 2 == 1 then
-      expModAux m (a * c % m) (c * c % m) (n / 2)
-    else
-      expModAux m (a % m)     (c * c % m) (n / 2)
+abbrev expModAux := PurePrecompiles.expModAux
 
-def expMod (m : ℕ) (b : UInt256) (n : ℕ) : ℕ := expModAux m 1 b.toNat n
+abbrev expMod := PurePrecompiles.expMod
+
+def Ξ_EXPMOD_gasRequired (data : ByteArray) (isOsaka : Bool := false) : Nat :=
+  PurePrecompiles.expModGasCost data isOsaka
 
 def Ξ_EXPMOD
   (σ : AccountMap .EVM)
   (g : UInt256)
   (A : Substate)
   (I : ExecutionEnv .EVM)
+  (isOsaka : Bool := false)
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
   let data := I.calldata
-  let base_length := nat_of_slice data 0 32
-  let exp_length := nat_of_slice data 32 32
-  let modulus_length := nat_of_slice data 64 32
-  -- Pseudo laziness
-  -- We don't want to call `nat_of_slice` unless we need it
-  let exp := λ () ↦ nat_of_slice data (96 + base_length) exp_length
-
-  let gᵣ :=
-    let multiplication_complexity x y := ((max x y + 7) / 8) ^ 2
-    let adjusted_exp_length :=
-      if exp_length ≤ 32 && exp () == 0 then
-        0
-      else
-        if exp_length ≤ 32 then
-          Nat.log 2 (exp ())
-        else
-          let length_part := 8 * (exp_length - 32)
-          let bits_part :=
-            let exp_head := nat_of_slice data (96 + base_length) 32
-            if 32 < exp_length ∧ exp_head != 0 then
-              Nat.log 2 exp_head
-            else
-              0
-          length_part + bits_part
-    let iterations := max adjusted_exp_length 1
-    let G_quaddivisor := 3
-
-    max 200 (multiplication_complexity base_length modulus_length * iterations / G_quaddivisor)
-
-  if g.toNat < gᵣ then
+  -- Enforce EIP-7823 length bounds before computing gas so oversized lengths cannot trigger huge shifts.
+  if isOsaka && !PurePrecompiles.expModLengthsWithinLimit data then
     (false, ∅, ⟨0⟩, A, .empty)
   else
-    let modulus := nat_of_slice data (96 + base_length + exp_length) modulus_length
-    let o : ByteArray :=
-      if modulus_length == 0 || modulus == 0 then
-        ⟨Array.replicate modulus_length 0⟩
-      else
-        let base := nat_of_slice data 96 base_length
-        let exp := nat_of_slice data (96 + base_length) exp_length
-        let expmod_base := BE (expMod modulus (.ofNat base) exp)
-        let expmod_zeroes :=
-          if modulus_length ≥ expmod_base.size then
-            ⟨Array.replicate (modulus_length - expmod_base.size) 0⟩
-          else
-            ByteArray.empty
-        expmod_zeroes ++ expmod_base
-    (true, σ, g - .ofNat gᵣ, A, o)
-
-private def expmodOutput :=
-  let (_, _, _, _, o) :=
-    Ξ_EXPMOD
-      default
-      ⟨3000⟩
-      default
-      { (default : ExecutionEnv .EVM) with
-        calldata := l_B ++ l_E ++ l_M ++ B ++ E ++ M
-      }
-  o
- where
-  l_B : ByteArray := UInt256.toByteArray ⟨2⟩
-  l_E : ByteArray := UInt256.toByteArray ⟨1⟩
-  l_M : ByteArray := UInt256.toByteArray ⟨1⟩
-  B : ByteArray := ⟨#[1, 0]⟩ -- 2^8
-  E : ByteArray := ⟨#[2]⟩
-  M : ByteArray := ⟨#[100]⟩
+    let gᵣ := Ξ_EXPMOD_gasRequired data isOsaka
+    if g.toNat < gᵣ then
+      (false, ∅, ⟨0⟩, A, .empty)
+    else
+      let o := PurePrecompiles.expModOutput data
+      (true, σ, g - .ofNat gᵣ, A, o)
 
 def Ξ_BN_ADD
   (σ : AccountMap .EVM)
@@ -223,7 +151,7 @@ def Ξ_BN_ADD
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ := 150
+  let gᵣ : Nat := 150
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -234,40 +162,7 @@ def Ξ_BN_ADD
     let o := BN_ADD x.1 x.2 y.1 y.2
     match o with
       | .ok o => (true, σ, g - .ofNat gᵣ, A, o)
-      | .error e =>
-        dbg_trace s!"Ξ_BN_ADD failed: {e}"
-        -- (σ, g - gᵣ, A, .empty)
-        (false, ∅, ⟨0⟩, A, .empty)
-
-private def bn_addOutput₀ :=
-  let (_, _, _, _, o) :=
-    Ξ_BN_ADD
-      default
-      ⟨3000⟩
-      default
-      { (default : ExecutionEnv .EVM) with
-        calldata := x₁ ++ y₁ ++ x₂ ++ y₂
-      }
-  o
- where
-  x₁ : ByteArray := UInt256.toByteArray ⟨0⟩
-  y₁ : ByteArray := UInt256.toByteArray ⟨0⟩
-  x₂ : ByteArray := UInt256.toByteArray ⟨1⟩
-  y₂ : ByteArray := UInt256.toByteArray ⟨2⟩
-
-private def bn_addOutput₁ :=
-  let (_, _, _, _, o) :=
-    Ξ_BN_ADD
-      default
-      ⟨3000⟩
-      default
-      { (default : ExecutionEnv .EVM) with
-        calldata := bn_addOutput₀ ++ x ++ y
-      }
-  o
- where
-  x : ByteArray := UInt256.toByteArray ⟨1⟩
-  y : ByteArray := UInt256.toByteArray ⟨2⟩
+      | .error _ => (false, ∅, ⟨0⟩, A, .empty)
 
 def Ξ_BN_MUL
   (σ : AccountMap .EVM)
@@ -277,7 +172,7 @@ def Ξ_BN_MUL
     :
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
-  let gᵣ : ℕ := 6000
+  let gᵣ : Nat := 6000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -288,25 +183,7 @@ def Ξ_BN_MUL
     let o := BN_MUL x.1 x.2 n
     match o with
       | .ok o => (true, σ, g - .ofNat gᵣ, A, o)
-      | .error e =>
-        dbg_trace s!"Ξ_BN_MUL failed: {e}"
-        -- (σ, g - gᵣ, A, .empty)
-        (false, ∅, ⟨0⟩, A, .empty)
-
-private def bn_mulOutput :=
-  let (_, _, _, _, o) :=
-    Ξ_BN_MUL
-      default
-      ⟨100000⟩
-      default
-      { (default : ExecutionEnv .EVM) with
-        calldata := x₁ ++ y₁ ++ n
-      }
-  o
- where
-  x₁ : ByteArray := UInt256.toByteArray ⟨1⟩
-  y₁ : ByteArray := UInt256.toByteArray ⟨2⟩
-  n  : ByteArray := UInt256.toByteArray ⟨2⟩
+      | .error _ => (false, ∅, ⟨0⟩, A, .empty)
 
 def Ξ_SNARKV
   (σ : AccountMap .EVM)
@@ -318,7 +195,7 @@ def Ξ_SNARKV
 :=
   let d := I.calldata
   let k := d.size / 192
-  let gᵣ : ℕ := 34000 * k + 45000
+  let gᵣ : Nat := 34000 * k + 45000
 
   if g.toNat < gᵣ then
     (false, ∅, ⟨0⟩, A, .empty)
@@ -326,23 +203,7 @@ def Ξ_SNARKV
     let o := SNARKV d
     match o with
       | .ok o => (true, σ, g - .ofNat gᵣ, A, o)
-      | .error e =>
-        dbg_trace s!"Ξ_SNARKV failed: {e}"
-        (false, ∅, ⟨0⟩, A, .empty)
-
-private def snarkvOutput :=
-  let (_, _, _, _, o) :=
-    Ξ_SNARKV
-      default
-      ⟨100000⟩
-      default
-      { (default : ExecutionEnv .EVM) with
-        calldata := x ++ y ++ ffi.ByteArray.zeroes ⟨32 * 4⟩
-      }
-  o
- where
-  x : ByteArray := UInt256.toByteArray ⟨1⟩
-  y : ByteArray := UInt256.toByteArray ⟨2⟩
+      | .error _ => (false, ∅, ⟨0⟩, A, .empty)
 
 def Ξ_BLAKE2_F
   (σ : AccountMap .EVM)
@@ -353,18 +214,15 @@ def Ξ_BLAKE2_F
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
   let d := I.calldata
-  let gᵣ : ℕ := fromByteArrayBigEndian (d.extract 0 4)
+  let gᵣ : Nat := fromByteArrayBigEndian (d.extract 0 4)
 
   if g.toNat < gᵣ then
-    dbg_trace "failed"
     (false, ∅, ⟨0⟩, A, .empty)
   else
     let o := ffi.BLAKE2 d
     match o with
       | .ok o => (true, σ, g - .ofNat gᵣ, A, o)
-      | .error e =>
-        dbg_trace s!"Ξ_BLAKE2_F failed: {e}"
-        (false, ∅, ⟨0⟩, A, .empty)
+      | .error _ => (false, ∅, ⟨0⟩, A, .empty)
 
 def Ξ_PointEval
   (σ : AccountMap .EVM)
@@ -375,14 +233,14 @@ def Ξ_PointEval
   (Bool × AccountMap .EVM × UInt256 × Substate × ByteArray)
 :=
   let d := I.calldata
-  let gᵣ : ℕ := 50000
+  let gᵣ : Nat := 50000
 
   if g.toNat < gᵣ then
+    (false, ∅, ⟨0⟩, A, .empty)
+  else if d.size != 192 then
     (false, ∅, ⟨0⟩, A, .empty)
   else
     let o := PointEval d
     match o with
       | .ok o => (true, σ, g - .ofNat gᵣ, A, o)
-      | .error e =>
-        dbg_trace s!"Ξ_PointEval failed: {e}"
-        (false, ∅, ⟨0⟩, A, .empty)
+      | .error _ => (false, ∅, ⟨0⟩, A, .empty)

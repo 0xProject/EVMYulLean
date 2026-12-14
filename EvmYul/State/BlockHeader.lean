@@ -24,6 +24,7 @@ namespace EvmYul
 `baseFeePerGas` `f`
 `withdrawalsRoot` (EIP-4895)
 `parentBeaconBlockRoot` (EIP-4877)
+`requestsHash` (EIP-7685)
 -/
 structure BlockHeader where
   parentHash    : UInt256
@@ -34,19 +35,20 @@ structure BlockHeader where
   receiptRoot   : ByteArray
   logsBloom     : ByteArray
   -- Officially deprecated, but checked in `wrongDifficulty_Cancun`
-  difficulty    : ℕ
-  number        : ℕ
-  gasLimit      : ℕ
-  gasUsed       : ℕ
-  timestamp     : ℕ
+  difficulty    : Nat
+  number        : Nat
+  gasLimit      : Nat
+  gasUsed       : Nat
+  timestamp     : Nat
   extraData     : ByteArray
   nonce         : UInt64
   prevRandao    : UInt256
-  baseFeePerGas : ℕ
+  baseFeePerGas : Nat
   parentBeaconBlockRoot : ByteArray
   withdrawalsRoot : ByteArray
   blobGasUsed     : UInt64
   excessBlobGas   : UInt64
+  requestsHash    : Option ByteArray := none
 deriving DecidableEq, Inhabited, Repr, BEq
 
 def prettyDifference (h₁ h₂ : BlockHeader) : String := Id.run do
@@ -71,6 +73,7 @@ def prettyDifference (h₁ h₂ : BlockHeader) : String := Id.run do
   if h₁.withdrawalsRoot != h₂.withdrawalsRoot then result := result ++ "different withdrawalsRoot\n"
   if h₁.blobGasUsed != h₂.blobGasUsed then result := result ++ "different blobGasUsed\n"
   if h₁.excessBlobGas != h₂.excessBlobGas then result := result ++ "different excessBlobGas\n"
+  if h₁.requestsHash != h₂.requestsHash then result := result ++ "different requestsHash\n"
 
   result
 
@@ -83,7 +86,7 @@ def calcExcessBlobGas (parent : BlockHeader) : Option UInt64 := do
     pure <| .ofNat <| parent.excessBlobGas.toNat + parent.blobGasUsed.toNat - TARGET_BLOB_GAS_PER_BLOCK
 
 -- See https://eips.ethereum.org/EIPS/eip-4844#gas-accounting
-partial def fakeExponential0 (i output factor numerator denominator : ℕ) : (numeratorAccum : ℕ) → ℕ
+partial def fakeExponential0 (i output factor numerator denominator : Nat) : (numeratorAccum : Nat) → Nat
   | 0 =>
     output / denominator
   | numeratorAccum =>
@@ -92,13 +95,13 @@ partial def fakeExponential0 (i output factor numerator denominator : ℕ) : (nu
     let i := i + 1
     fakeExponential0 i output factor numerator denominator numeratorAccum
 
-def fakeExponential (factor numerator denominator : ℕ) : ℕ :=
+def fakeExponential (factor numerator denominator : Nat) : Nat :=
   fakeExponential0 1 0 factor numerator denominator (factor * denominator)
 
 def MIN_BASE_FEE_PER_BLOB_GAS := 1
 def BLOB_BASE_FEE_UPDATE_FRACTION := 3338477
 
-def BlockHeader.getBlobGasprice (h : BlockHeader) : ℕ :=
+def BlockHeader.getBlobGasprice (h : BlockHeader) : Nat :=
   fakeExponential
     MIN_BASE_FEE_PER_BLOB_GAS
     h.excessBlobGas.toNat

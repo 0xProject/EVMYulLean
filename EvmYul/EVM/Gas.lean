@@ -1,5 +1,3 @@
-import Mathlib.Data.Nat.Log
-
 import EvmYul.EVM.State
 import EvmYul.StateOps
 import EvmYul.MachineStateOps
@@ -81,7 +79,7 @@ section Gas
 
 open GasConstants InstructionGasGroups
 
-/-- Ethereum execution-layer hard forks supported by the `EVMYulLean 2.0` gas and semantics model. -/
+/-- Ethereum execution-layer hard forks supported by the gas and semantics model. -/
 inductive Fork where
   | Frontier
   | Homestead
@@ -112,19 +110,29 @@ def hasEIP7623 : Fork → Bool
   | .Prague | .Osaka => true
   | _ => false
 
+/-- True when EIP-7702 EOA code delegation rules apply (`Prague` and `Osaka`). -/
+def hasEIP7702 : Fork → Bool
+  | .Prague | .Osaka => true
+  | _ => false
+
+/-- True when the active fork is `Osaka`. -/
+def isOsaka : Fork → Bool
+  | .Osaka => true
+  | _ => false
+
 end Fork
 
 /--
 (328)
 -/
-def Cₘ (a : UInt256) : ℕ :=
-  let a : ℕ := a.toNat
+def Cₘ (a : UInt256) : Nat :=
+  let a : Nat := a.toNat
   Gmemory * a + ((a * a) / QuadraticCeofficient)
-  where QuadraticCeofficient : ℕ := 512
+  where QuadraticCeofficient : Nat := 512
 
 /-- Pure, total, stack-safe EIP-2200 / EIP-2929 / EIP-3529 `SSTORE` gas cost function
     parameterized by `Fork` and explicit typed operands `(v₀, v, v', isWarm)`. -/
-def CsstorePure (fork : Fork := .Cancun) (v₀ v v' : UInt256) (isWarm : Bool) : ℕ :=
+def CsstorePure (fork : Fork := .Cancun) (v₀ v v' : UInt256) (isWarm : Bool) : Nat :=
   let loadComponent :=
     if !fork.hasEIP2929 || isWarm then 0 else Gcoldsload
   let storeComponent :=
@@ -134,7 +142,7 @@ def CsstorePure (fork : Fork := .Cancun) (v₀ v v' : UInt256) (isWarm : Bool) :
   loadComponent + storeComponent
 
 /-- Total, stack-safe `SSTORE` gas cost on `EVM.State` with zero partial (`!`) accesses. -/
-def Csstore (s : EVM.State) (fork : Fork := .Cancun) : ℕ :=
+def Csstore (s : EVM.State) (fork : Fork := .Cancun) : Nat :=
   let { stack := μₛ, accountMap := σ, σ₀ := σ₀, executionEnv.codeOwner := Iₐ, .. } := s
   let storeAddr : UInt256 := μₛ[0]?.getD ⟨0⟩
   let v' : UInt256 := μₛ[1]?.getD ⟨0⟩
@@ -149,7 +157,7 @@ def Csstore (s : EVM.State) (fork : Fork := .Cancun) : ℕ :=
   let isWarm := s.substate.accessedStorageKeys.contains (Iₐ, storeAddr)
   CsstorePure fork v₀ v v' isWarm
 
-def Ctstore : ℕ :=
+def Ctstore : Nat :=
   let loadComponent := 0
   let storeComponent := Gwarmaccess
   loadComponent + storeComponent
@@ -157,19 +165,19 @@ def Ctstore : ℕ :=
 /--
 (328)
 -/
-def Caccess (a : AccountAddress) (A : Substate) : ℕ :=
+def Caccess (a : AccountAddress) (A : Substate) : Nat :=
   if A.accessedAccounts.contains a
   then Gwarmaccess
   else Gcoldaccountaccess
 
 /-- Pure, total, stack-safe `SELFDESTRUCT` gas cost parameterized by `Fork` and typed booleans. -/
-def CselfdestructPure (_fork : Fork := .Cancun) (isWarm : Bool) (isDeadTarget : Bool) (hasNonZeroBalance : Bool) : ℕ :=
+def CselfdestructPure (_fork : Fork := .Cancun) (isWarm : Bool) (isDeadTarget : Bool) (hasNonZeroBalance : Bool) : Nat :=
   let c_cold := if isWarm then 0 else Gcoldaccountaccess
   let c_new := if isDeadTarget && hasNonZeroBalance then Gnewaccount else 0
   Gselfdestruct + c_cold + c_new
 
 /-- Total, stack-safe `SELFDESTRUCT` gas cost on `EVM.State` with zero partial (`!`) accesses. -/
-def Cselfdestruct (s : EVM.State) (fork : Fork := .Cancun) : ℕ :=
+def Cselfdestruct (s : EVM.State) (fork : Fork := .Cancun) : Nat :=
   let r := AccountAddress.ofUInt256 (s.stack[0]?.getD (⟨0⟩ : UInt256))
   let { substate.accessedAccounts := Aₐ, accountMap := σ, executionEnv.codeOwner := Iₐ, .. } := s
   let isWarm := Aₐ.contains r
@@ -178,87 +186,118 @@ def Cselfdestruct (s : EVM.State) (fork : Fork := .Cancun) : ℕ :=
   CselfdestructPure fork isWarm isDeadTarget hasNonZeroBalance
 
 /-- Pure, total, stack-safe `SLOAD` gas cost parameterized by `Fork` and `isWarm`. -/
-def CsloadPure (fork : Fork := .Cancun) (isWarm : Bool) : ℕ :=
+def CsloadPure (fork : Fork := .Cancun) (isWarm : Bool) : Nat :=
   if !fork.hasEIP2929 || isWarm then Gwarmaccess else Gcoldsload
 
 /-- Total, stack-safe `SLOAD` gas cost with zero partial (`!`) accesses. -/
-def Csload (μₛ : Stack UInt256) (A : Substate) (I : ExecutionEnv .EVM) (fork : Fork := .Cancun) : ℕ :=
+def Csload (μₛ : Stack UInt256) (A : Substate) (I : ExecutionEnv .EVM) (fork : Fork := .Cancun) : Nat :=
   let slot := μₛ[0]?.getD ⟨0⟩
   CsloadPure fork (A.accessedStorageKeys.contains (I.codeOwner, slot))
 
-def Ctload : ℕ :=
+def Ctload : Nat :=
   Gwarmaccess
 
 /--
 (331)
 -/
-def L (n : ℕ) : ℕ := n - (n / 64)
+def L (n : Nat) : Nat := n - (n / 64)
 
-def Cnew (t : AccountAddress) (val : UInt256) (σ : AccountMap .EVM) : ℕ :=
+def Cnew {τ : OperationType} (t : AccountAddress) (val : UInt256) (σ : AccountMap τ) : Nat :=
   if EvmYul.State.dead σ t && val != ⟨0⟩ then Gnewaccount else 0
 
-def Cxfer (val : UInt256) : ℕ :=
+def Cxfer (val : UInt256) : Nat :=
   if val != ⟨0⟩ then Gcallvalue else 0
 
-def Cextra (t r : AccountAddress) (val : UInt256) (σ : AccountMap .EVM) (A : Substate) : ℕ :=
-  Caccess t A + Cxfer val + Cnew r val σ
+def CdelegationResolution {τ : OperationType} (t : AccountAddress) (σ : AccountMap τ)
+    (A : Substate) (fork : Fork := .Cancun) : Nat :=
+  if !fork.hasEIP7702 then 0
+  else
+    match τ, σ with
+    | .EVM, σEvm =>
+      match AccountMap.delegatedTarget? σEvm t with
+      | none => 0
+      | some delegated =>
+        Caccess delegated { A with accessedAccounts := A.accessedAccounts.insert t }
+    | .Yul, _ => 0
 
-def Cgascap (t r : AccountAddress) (val g : UInt256) (σ : AccountMap .EVM) (μ : MachineState) (A : Substate) :=
-  if μ.gasAvailable.toNat >= Cextra t r val σ A then
-    min (L <| (μ.gasAvailable.toNat - Cextra t r val σ A)) g.toNat
+def Cextra {τ : OperationType} (t r : AccountAddress) (val : UInt256) (σ : AccountMap τ)
+    (A : Substate) (fork : Fork := .Cancun) : Nat :=
+  Caccess t A + CdelegationResolution t σ A fork + Cxfer val + Cnew r val σ
+
+def Cgascap {τ : OperationType} (t r : AccountAddress) (val g : UInt256) (σ : AccountMap τ)
+    (μ : MachineState) (A : Substate) (fork : Fork := .Cancun) : Nat :=
+  if μ.gasAvailable.toNat >= Cextra t r val σ A fork then
+    min (L <| (μ.gasAvailable.toNat - Cextra t r val σ A fork)) g.toNat
   else
     g.toNat
 
-def Ccallgas (t r : AccountAddress) (val g : UInt256) (σ : AccountMap .EVM) (μ : MachineState) (A : Substate) : ℕ :=
-  if val = ⟨0⟩ then Cgascap t r val g σ μ A
-  else Cgascap t r val g σ μ A + GasConstants.Gcallstipend
+def Ccallgas {τ : OperationType} (t r : AccountAddress) (val g : UInt256) (σ : AccountMap τ)
+    (μ : MachineState) (A : Substate) (fork : Fork := .Cancun) : Nat :=
+  if val = ⟨0⟩ then Cgascap t r val g σ μ A fork
+  else Cgascap t r val g σ μ A fork + GasConstants.Gcallstipend
 
 /--
 NB Assumes stack coherence.
 -/
-def Ccall (t r : AccountAddress) (val g : UInt256) (σ : AccountMap .EVM) (μ : MachineState) (A : Substate) : ℕ :=
-  Cgascap t r val g σ μ A + Cextra t r val σ A
+def Ccall {τ : OperationType} (t r : AccountAddress) (val g : UInt256) (σ : AccountMap τ)
+    (μ : MachineState) (A : Substate) (fork : Fork := .Cancun) : Nat :=
+  Cgascap t r val g σ μ A fork + Cextra t r val σ A fork
 
 /--
 (65)
 -/
-def R (x : ℕ) : ℕ := Ginitcodeword * ((x + 31) / 32)
+def R (x : Nat) : Nat := Ginitcodeword * ((x + 31) / 32)
 
 /-- Pure, total typed operand gas helpers shared between `.EVM` and `.Yul`. -/
-def CexpPure (exponent : UInt256) : ℕ :=
-  if exponent == ⟨0⟩ then Gexp else Gexp + Gexpbyte * (1 + Nat.log 256 exponent.toNat)
+def CexpPure (exponent : UInt256) : Nat :=
+  if exponent == ⟨0⟩ then Gexp else Gexp + Gexpbyte * (1 + Nat.log2 exponent.toNat / 8)
 
-def Ckeccak256Pure (size : UInt256) : ℕ :=
+def Ckeccak256Pure (size : UInt256) : Nat :=
   Gkeccak256 + Gkeccak256word * ((size.toNat + 31) / 32)
 
-def CcopyPure (size : UInt256) : ℕ :=
+def CcopyPure (size : UInt256) : Nat :=
   Gverylow + Gcopy * ((size.toNat + 31) / 32)
 
-def ClogPure (numTopics : ℕ) (dataSize : UInt256) : ℕ :=
+def ClogPure (numTopics : Nat) (dataSize : UInt256) : Nat :=
   Glog + Glogdata * dataSize.toNat + numTopics * Glogtopic
 
-/-- Fork-aware transaction intrinsic gas (including EIP-7623 calldata floor gas on Prague/Osaka). -/
-def intrinsicGas (T : Transaction) (fork : Fork := .Cancun) : ℕ :=
+/-- EIP-7623 calldata token count: `1` token per zero byte and `4` tokens per nonzero byte. -/
+def calldataTokens (data : ByteArray) : Nat :=
+  data.foldl (init := 0) (fun acc b => acc + (if b == 0 then 1 else 4))
+
+/-- EIP-7623 transaction calldata floor gas (`21000 + 10 * tokens`). -/
+def calldataFloorGas (T : Transaction) : Nat :=
+  GasConstants.Gtransaction + 10 * calldataTokens T.base.data
+
+/-- Fork-aware transaction intrinsic gas (including EIP-7702 authorization list cost and
+    EIP-7623 calldata floor gas on Prague/Osaka). -/
+def intrinsicGas (T : Transaction) (fork : Fork := .Cancun) : Nat :=
   let (zeroBytes, nonZeroBytes) :=
     T.base.data.foldl
       (λ (z, nz) b ↦ if b == 0 then (z + 1, nz) else (z, nz + 1))
       (0, 0)
   let g₀_data := zeroBytes * GasConstants.Gtxdatazero + nonZeroBytes * GasConstants.Gtxdatanonzero
-  let g₀_create : ℕ :=
-    if T.base.recipient == none then
-      GasConstants.Gtxcreate + R (T.base.data.size)
-    else 0
-  let g₀_accessList : ℕ :=
+  let g₀_create : Nat :=
+    match T with
+    | .setCode _ => 0
+    | _ =>
+      if T.base.recipient == none then
+        GasConstants.Gtxcreate + R (T.base.data.size)
+      else 0
+  let g₀_accessList : Nat :=
     T.getAccessList.foldl
       (λ acc (_, s) ↦
         acc + GasConstants.Gaccesslistaddress + s.size * GasConstants.Gaccessliststorage
       )
       0
-  let standardGas := g₀_data + g₀_create + GasConstants.Gtransaction + g₀_accessList
+  let g₀_authorizations : Nat :=
+    match T with
+    | .setCode t => t.authorizationList.length * GasConstants.PER_EMPTY_ACCOUNT_COST
+    | _ => 0
+  let standardGas :=
+    g₀_data + g₀_create + GasConstants.Gtransaction + g₀_accessList + g₀_authorizations
   if fork.hasEIP7623 then
-    let tokensInCalldata := zeroBytes + 4 * nonZeroBytes
-    let floorGas := GasConstants.Gtransaction + 10 * tokensInCalldata
-    max standardGas floorGas
+    max standardGas (calldataFloorGas T)
   else
     standardGas
 
@@ -266,7 +305,7 @@ def intrinsicGas (T : Transaction) (fork : Fork := .Cancun) : ℕ :=
 H.1. Gas Cost - the third summand.
 Total, stack-safe formulation parameterized by `Fork` with zero partial (`!`) indexing.
 -/
-def C' (s : State) (instr : Operation .EVM) (fork : Fork := .Cancun) : ℕ :=
+def C' (s : State) (instr : Operation .EVM) (fork : Fork := .Cancun) : Nat :=
   let { accountMap := σ, stack := μₛ, substate := A, toMachineState := μ, executionEnv := I, ..} := s
   let s0 := μₛ[0]?.getD ⟨0⟩
   let s1 := μₛ[1]?.getD ⟨0⟩
@@ -290,34 +329,40 @@ def C' (s : State) (instr : Operation .EVM) (fork : Fork := .Cancun) : ℕ :=
     | .SLOAD => Csload μₛ A I fork
     | .TLOAD => Ctload
     | .BLOCKHASH => Gblockhash
-    | .CALL =>         Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1) s2 s0 σ μ A
-    | .CALLCODE =>     Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner s2 s0 σ μ A
-    | .DELEGATECALL => Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner ⟨0⟩ s0 σ μ A
-    | .STATICCALL =>   Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1)    ⟨0⟩ s0 σ μ A
+    | .CALL =>         Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1) s2 s0 σ μ A fork
+    | .CALLCODE =>     Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner s2 s0 σ μ A fork
+    | .DELEGATECALL => Ccall (AccountAddress.ofUInt256 s1)          s.executionEnv.codeOwner ⟨0⟩ s0 σ μ A fork
+    | .STATICCALL =>   Ccall (AccountAddress.ofUInt256 s1) (AccountAddress.ofUInt256 s1)    ⟨0⟩ s0 σ μ A fork
     | .BLOBHASH => HASH_OPCODE_GAS
-    | w =>
-      if w ∈ Wcopy then CcopyPure s2 else
-      if w ∈ Wextaccount then Caccess (AccountAddress.ofUInt256 s0) A else
-      if w ∈ Wzero then Gzero else
-      if w ∈ Wbase then Gbase else
-      if w ∈ Wverylow then Gverylow else
-      if w ∈ Wlow then Glow else
-      if w ∈ Wmid then Gmid else
-      if w ∈ Whigh then Ghigh else
-      0
+    | .CALLDATACOPY | .CODECOPY | .RETURNDATACOPY | .MCOPY => CcopyPure s2
+    | .BALANCE | .EXTCODESIZE | .EXTCODEHASH => Caccess (AccountAddress.ofUInt256 s0) A
+    | .STOP | .RETURN | .REVERT => Gzero
+    | .ADDRESS | .ORIGIN | .CALLER | .CALLVALUE | .CALLDATASIZE | .CODESIZE | .GASPRICE
+    | .COINBASE | .TIMESTAMP | .NUMBER | .PREVRANDAO | .GASLIMIT | .CHAINID
+    | .RETURNDATASIZE | .POP | .PC | .MSIZE | .GAS | .BASEFEE | .BLOBBASEFEE | .PUSH0 =>
+      Gbase
+    | .ADD | .SUB | .NOT | .LT | .GT | .SLT | .SGT | .EQ | .ISZERO
+    | .AND | .OR | .XOR | .BYTE | .SHL | .SHR | .SAR
+    | .CALLDATALOAD | .MLOAD | .MSTORE | .MSTORE8
+    | .Push _ | .Dup _ | .Exchange _ =>
+      Gverylow
+    | .MUL | .DIV | .SDIV | .MOD | .SMOD | .SIGNEXTEND | .SELFBALANCE | .CLZ => Glow
+    | .ADDMOD | .MULMOD | .JUMP => Gmid
+    | .JUMPI => Ghigh
+    | .INVALID => 0
 
 /-- Pure, total memory expansion cost helper over explicit `(offset, size)` regions. -/
-def memoryExpansionWordsPure (activeWords : ℕ) (regions : List (ℕ × ℕ)) : ℕ :=
+def memoryExpansionWordsPure (activeWords : Nat) (regions : List (Nat × Nat)) : Nat :=
   regions.foldl (fun acc (off, sz) => MachineState.M acc off sz) activeWords
 
-def memoryExpansionCostPure (activeWords : UInt256) (regions : List (ℕ × ℕ)) : ℕ :=
+def memoryExpansionCostPure (activeWords : UInt256) (regions : List (Nat × Nat)) : Nat :=
   let nextWords : UInt256 := .ofNat (memoryExpansionWordsPure activeWords.toNat regions)
   Cₘ nextWords - Cₘ activeWords
 
 /--
 H.1. Gas Cost — Total, stack-safe memory expansion cost with zero partial (`!`) indexing.
 -/
-def memoryExpansionCost (s : EVM.State) (instr : Operation .EVM) : ℕ :=
+def memoryExpansionCost (s : EVM.State) (instr : Operation .EVM) : Nat :=
   Cₘ μᵢ' - Cₘ s.toMachineState.activeWords
  where
   μᵢ' : UInt256 :=
@@ -341,10 +386,10 @@ def memoryExpansionCost (s : EVM.State) (instr : Operation .EVM) : ℕ :=
         .ofNat <| MachineState.M aw s0 s1
       | .CREATE | .CREATE2 => .ofNat <| MachineState.M aw s1 s2
       | .CALL | .CALLCODE =>
-        let m : ℕ := MachineState.M aw s3 s4
+        let m : Nat := MachineState.M aw s3 s4
         .ofNat <| MachineState.M m s5 s6
       | .DELEGATECALL | .STATICCALL =>
-        let m : ℕ := MachineState.M aw s2 s3
+        let m : Nat := MachineState.M aw s2 s3
         .ofNat <| MachineState.M m s4 s5
       | .RETURN | .REVERT => .ofNat <| MachineState.M aw s0 s1
       | _ => s.toMachineState.activeWords

@@ -117,72 +117,20 @@ theorem runN_iff_runs {trace : List Labelled} {pre post : State} :
 
 /-! ## The internals of `X`, exposed
 
-`X` inlines its static-mode predicate `W`, its exceptional-halting check `Z` and
-its halting-data function `H` as local definitions, so no proof outside `X` can
-refer to them.  The following definitions mirror them verbatim.  They are not
-assumed to agree with `X`: the mirrors are *validated* by the decomposition
-theorems below, each of which unfolds `X` and rewrites with the mirror.  A drift
-between a mirror and `X` breaks those proofs rather than passing silently. -/
+`X` delegates its static-mode predicate, exceptional-halting check, and
+halting-data projection to the top-level definitions `EVM.X_W`, `EVM.X_Z`, and
+`EVM.X_H`.  These abbreviations expose them in the proof namespace. -/
 
-/-- Mirror of the static-mode predicate `W` inlined in `X` (YP (159)). -/
-def W (w : Operation .EVM) (s : Stack UInt256) : Bool :=
-  w ∈ [.CREATE, .CREATE2, .SSTORE, .SELFDESTRUCT, .LOG0, .LOG1, .LOG2, .LOG3, .LOG4, .TSTORE] ∨
-  (w = .CALL ∧ s[2]? ≠ some ⟨0⟩)
+/-- The static-mode predicate `W` (YP (159)). -/
+abbrev W (w : Operation .EVM) (s : Stack UInt256) : Bool := EVM.X_W w s
 
-/-- Mirror of the exceptional-halting check `Z` inlined in `X` (YP (158)). -/
-def Z (validJumps : Array UInt256) (w : Operation .EVM) (evmState : State) :
-    Except EVM.ExecutionException (State × ℕ) := do
-  let cost₁ := memoryExpansionCost evmState w
-  if evmState.gasAvailable.toNat < cost₁ then
-    .error .OutOfGass
-  let gasAvailable := evmState.gasAvailable - .ofNat cost₁
-  let evmState := { evmState with gasAvailable := gasAvailable}
-  let cost₂ := C' evmState w
+/-- The exceptional-halting check `Z` (YP (158)). -/
+abbrev Z (validJumps : Array UInt256) (w : Operation .EVM) (evmState : State)
+    (fork : Fork := .Cancun) : Except EVM.ExecutionException (State × Nat) :=
+  EVM.X_Z validJumps w evmState fork
 
-  if evmState.gasAvailable.toNat < cost₂ then
-    .error .OutOfGass
-
-  if δ w = none then
-    .error .InvalidInstruction
-
-  if evmState.stack.length < (δ w).getD 0 then
-    .error .StackUnderflow
-
-  let invalidJump := X.notIn evmState.stack[0]? validJumps
-
-  if w = .JUMP ∧ invalidJump then
-    .error .BadJumpDestination
-
-  if w = .JUMPI ∧ (evmState.stack[1]? ≠ some ⟨0⟩) ∧ invalidJump then
-    .error .BadJumpDestination
-
-  if w = .RETURNDATACOPY ∧ (evmState.stack.getD 1 ⟨0⟩).toNat + (evmState.stack.getD 2 ⟨0⟩).toNat > evmState.returnData.size then
-    .error .InvalidMemoryAccess
-
-  if evmState.stack.length - (δ w).getD 0 + (α w).getD 0 > 1024 then
-    .error .StackOverflow
-
-  if (¬ evmState.executionEnv.perm) ∧ W w evmState.stack then
-    .error .StaticModeViolation
-
-  if (w = .SSTORE) ∧ evmState.gasAvailable.toNat ≤ GasConstants.Gcallstipend then
-    .error .OutOfGass
-
-  if
-    w.isCreate ∧ evmState.stack.getD 2 ⟨0⟩ > ⟨49152⟩
-  then
-    .error .OutOfGass
-
-  pure (evmState, cost₂)
-
-/-- Mirror of the halting-data function `H` inlined in `X`. -/
-def H (μ : MachineState) (w : Operation .EVM) : Option ByteArray :=
-  if w ∈ [.RETURN, .REVERT] then
-    some <| μ.H_return
-  else
-    if w ∈ [.STOP, .SELFDESTRUCT] then
-      some .empty
-    else none
+/-- The halting-data projection `H` (YP (160)). -/
+abbrev H (μ : MachineState) (w : Operation .EVM) : Option ByteArray := EVM.X_H μ w
 
 /-- The instruction `X` decodes at the current `pc`, with `X`'s `STOP` default. -/
 def decodeAt (evmState : State) : Instruction :=
@@ -201,20 +149,19 @@ without ever re-deriving `X`'s body. -/
   rw [X.eq_def]
 
 /-- `Z` rejects the instruction: `X` halts exceptionally. -/
-theorem X_succ_of_Z_error {fuel : ℕ} {validJumps : Array UInt256} {pre : State}
+theorem X_succ_of_Z_error {fuel : Nat} {validJumps : Array UInt256} {pre : State}
     {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {e : EVM.ExecutionException}
     (hdec : decodeAt pre = (w, arg))
     (hZ : Z validJumps w pre = .error e) :
     X (fuel + 1) validJumps pre = .error e := by
   rw [X.eq_def]
   simp only [decodeAt] at hdec
-  simp only [hdec]
-  simp only [Z, W] at hZ
-  rw [hZ]
+  simp only [Z] at hZ
+  simp only [hdec, hZ]
 
 /-- `Z` accepts but the instruction itself fails: `X` propagates the failure. -/
-theorem X_succ_of_step_error {fuel : ℕ} {validJumps : Array UInt256} {pre mid : State}
-    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : ℕ}
+theorem X_succ_of_step_error {fuel : Nat} {validJumps : Array UInt256} {pre mid : State}
+    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : Nat}
     {e : EVM.ExecutionException}
     (hdec : decodeAt pre = (w, arg))
     (hZ : Z validJumps w pre = .ok (mid, gasCost))
@@ -223,15 +170,13 @@ theorem X_succ_of_step_error {fuel : ℕ} {validJumps : Array UInt256} {pre mid 
   have hs : EvmYul.EVM.step fuel gasCost (some (w, arg)) mid = .error e := hstep
   rw [X.eq_def]
   simp only [decodeAt] at hdec
-  simp only [hdec]
-  simp only [Z, W] at hZ
-  rw [hZ]
-  simp only [hs, Bind.bind, Except.bind]
+  simp only [Z] at hZ
+  simp only [hdec, hZ, hs]
 
 /-- The instruction does not halt: one iteration of `X` is one `step`, and the
 remaining computation is `X` at one less fuel.  This is the key decomposition. -/
-theorem X_succ_of_continue {fuel : ℕ} {validJumps : Array UInt256} {pre mid post : State}
-    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : ℕ}
+theorem X_succ_of_continue {fuel : Nat} {validJumps : Array UInt256} {pre mid post : State}
+    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : Nat}
     (hdec : decodeAt pre = (w, arg))
     (hZ : Z validJumps w pre = .ok (mid, gasCost))
     (hstep : StepOk fuel gasCost (w, arg) mid post)
@@ -240,16 +185,13 @@ theorem X_succ_of_continue {fuel : ℕ} {validJumps : Array UInt256} {pre mid po
   have hs : EvmYul.EVM.step fuel gasCost (some (w, arg)) mid = .ok post := hstep
   rw [X.eq_def]
   simp only [decodeAt] at hdec
-  simp only [hdec]
-  simp only [Z, W] at hZ
-  rw [hZ]
-  simp only [hs, Bind.bind, Except.bind]
+  simp only [Z] at hZ
   simp only [H] at hH
-  rw [hH]
+  simp only [hdec, hZ, hs, hH]
 
 /-- The instruction halts normally: `X` returns a success with its output. -/
-theorem X_succ_of_halt {fuel : ℕ} {validJumps : Array UInt256} {pre mid post : State}
-    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : ℕ} {o : ByteArray}
+theorem X_succ_of_halt {fuel : Nat} {validJumps : Array UInt256} {pre mid post : State}
+    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : Nat} {o : ByteArray}
     (hdec : decodeAt pre = (w, arg))
     (hZ : Z validJumps w pre = .ok (mid, gasCost))
     (hstep : StepOk fuel gasCost (w, arg) mid post)
@@ -259,33 +201,26 @@ theorem X_succ_of_halt {fuel : ℕ} {validJumps : Array UInt256} {pre mid post :
   have hs : EvmYul.EVM.step fuel gasCost (some (w, arg)) mid = .ok post := hstep
   rw [X.eq_def]
   simp only [decodeAt] at hdec
-  simp only [hdec]
-  simp only [Z, W] at hZ
-  rw [hZ]
-  simp only [hs, Bind.bind, Except.bind]
+  simp only [Z] at hZ
   simp only [H] at hH
-  rw [hH]
-  simp only [beq_iff_eq, hw, ite_false]
+  simp only [hdec, hZ, hs, hH, beq_iff_eq, hw, ite_false]
 
 /-- The instruction is `REVERT`: `X` returns a revert carrying the remaining gas. -/
-theorem X_succ_of_revert {fuel : ℕ} {validJumps : Array UInt256} {pre mid post : State}
-    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : ℕ} {o : ByteArray}
+theorem X_succ_of_revert {fuel : Nat} {validJumps : Array UInt256} {pre mid post : State}
+    {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {gasCost : Nat} {o : ByteArray}
     (hdec : decodeAt pre = (w, arg))
     (hZ : Z validJumps w pre = .ok (mid, gasCost))
     (hstep : StepOk fuel gasCost (w, arg) mid post)
     (hH : H post.toMachineState w = some o)
     (hw : w = .REVERT) :
     X (fuel + 1) validJumps pre = .ok (.revert post.gasAvailable o) := by
-  have hs : EvmYul.EVM.step fuel gasCost (some (w, arg)) mid = .ok post := hstep
+  subst hw
+  have hs : EvmYul.EVM.step fuel gasCost (some (.REVERT, arg)) mid = .ok post := hstep
   rw [X.eq_def]
   simp only [decodeAt] at hdec
-  simp only [hdec]
-  simp only [Z, W] at hZ
-  rw [hZ]
-  simp only [hs, Bind.bind, Except.bind]
+  simp only [Z] at hZ
   simp only [H] at hH
-  rw [hH]
-  simp only [beq_iff_eq, hw, ite_true]
+  simp only [hdec, hZ, hs, hH, beq_self_eq_true, ↓reduceIte]
 
 /-! ## `X`-level runs
 
@@ -294,23 +229,23 @@ the fuel explicitly, because `X` decrements fuel on every iteration and passes i
 to `step` (where it bounds `CALL`/`CREATE` recursion). -/
 
 /-- One non-halting iteration of `X` at fuel `fuel + 1`, charging `gasCost`. -/
-def XStepAt (validJumps : Array UInt256) (fuel gasCost : ℕ) (pre post : State) : Prop :=
+def XStepAt (validJumps : Array UInt256) (fuel gasCost : Nat) (pre post : State) : Prop :=
   ∃ mid,
     Z validJumps (decodeAt pre).1 pre = .ok (mid, gasCost) ∧
     StepOk fuel gasCost (decodeAt pre) mid post ∧
     H post.toMachineState (decodeAt pre).1 = none
 
 /-- One non-halting iteration of `X` at fuel `fuel + 1`, from `pre` to `post`. -/
-def XStep (validJumps : Array UInt256) (fuel : ℕ) (pre post : State) : Prop :=
+def XStep (validJumps : Array UInt256) (fuel : Nat) (pre post : State) : Prop :=
   ∃ gasCost, XStepAt validJumps fuel gasCost pre post
 
-theorem XStepAt.X_succ {validJumps : Array UInt256} {fuel gasCost : ℕ} {pre post : State}
+theorem XStepAt.X_succ {validJumps : Array UInt256} {fuel gasCost : Nat} {pre post : State}
     (h : XStepAt validJumps fuel gasCost pre post) :
     X (fuel + 1) validJumps pre = X fuel validJumps post := by
   obtain ⟨mid, hZ, hstep, hH⟩ := h
   exact X_succ_of_continue rfl hZ hstep hH
 
-theorem XStep.X_succ {validJumps : Array UInt256} {fuel : ℕ} {pre post : State}
+theorem XStep.X_succ {validJumps : Array UInt256} {fuel : Nat} {pre post : State}
     (h : XStep validJumps fuel pre post) :
     X (fuel + 1) validJumps pre = X fuel validJumps post := by
   obtain ⟨_, h⟩ := h
@@ -318,7 +253,7 @@ theorem XStep.X_succ {validJumps : Array UInt256} {fuel : ℕ} {pre post : State
 
 /-- `Z` is a function, so an `XStep` fixes both the gas it charges and its
 post-state. -/
-theorem XStepAt.deterministic {validJumps : Array UInt256} {fuel gas₁ gas₂ : ℕ}
+theorem XStepAt.deterministic {validJumps : Array UInt256} {fuel gas₁ gas₂ : Nat}
     {pre post₁ post₂ : State}
     (h₁ : XStepAt validJumps fuel gas₁ pre post₁) (h₂ : XStepAt validJumps fuel gas₂ pre post₂) :
     gas₁ = gas₂ ∧ post₁ = post₂ := by
@@ -328,7 +263,7 @@ theorem XStepAt.deterministic {validJumps : Array UInt256} {fuel gas₁ gas₂ :
   obtain ⟨rfl, rfl⟩ := Prod.mk.injEq .. ▸ Except.ok.inj hZ₂
   exact ⟨rfl, Step.deterministic_ok hstep₁ hstep₂⟩
 
-theorem XStep.deterministic {validJumps : Array UInt256} {fuel : ℕ} {pre post₁ post₂ : State}
+theorem XStep.deterministic {validJumps : Array UInt256} {fuel : Nat} {pre post₁ post₂ : State}
     (h₁ : XStep validJumps fuel pre post₁) (h₂ : XStep validJumps fuel pre post₂) :
     post₁ = post₂ := by
   obtain ⟨_, h₁⟩ := h₁
@@ -337,7 +272,7 @@ theorem XStep.deterministic {validJumps : Array UInt256} {fuel : ℕ} {pre post�
 
 /-- `XStep` factors through the raw step relation: `Z` produces the gas cost, and
 the instruction is then run by `EvmYul.EVM.step`. -/
-theorem XStepAt.toRuns {validJumps : Array UInt256} {fuel gasCost : ℕ} {pre post : State}
+theorem XStepAt.toRuns {validJumps : Array UInt256} {fuel gasCost : Nat} {pre post : State}
     (h : XStepAt validJumps fuel gasCost pre post) :
     ∃ mid, Z validJumps (decodeAt pre).1 pre = .ok (mid, gasCost) ∧
       Runs [(fuel, gasCost, decodeAt pre)] mid post := by
@@ -351,15 +286,15 @@ The trace is an index rather than an existential, so a run *carries* the
 instructions it took, each with the fuel and the gas cost `X` used for it. That
 is what makes the fuel accounting in `XRuns.length` a statement about this run
 rather than about some list of the right length. -/
-inductive XRuns (validJumps : Array UInt256) : ℕ → State → List Labelled → ℕ → State → Prop
-  | refl (fuel : ℕ) (state : State) : XRuns validJumps fuel state [] fuel state
-  | cons {fuel gasCost rem : ℕ} {pre mid post : State} {trace : List Labelled}
+inductive XRuns (validJumps : Array UInt256) : Nat → State → List Labelled → Nat → State → Prop
+  | refl (fuel : Nat) (state : State) : XRuns validJumps fuel state [] fuel state
+  | cons {fuel gasCost rem : Nat} {pre mid post : State} {trace : List Labelled}
       (step : XStepAt validJumps fuel gasCost pre mid)
       (tail : XRuns validJumps fuel mid trace rem post) :
       XRuns validJumps (fuel + 1) pre ((fuel, gasCost, decodeAt pre) :: trace) rem post
 
 /-- The decomposition theorem: a non-halting `X`-run may be replaced by its tail. -/
-theorem XRuns.X_eq {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.X_eq {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre post : State} (h : XRuns validJumps fuel pre trace rem post) :
     X fuel validJumps pre = X rem validJumps post := by
   induction h with
@@ -367,18 +302,18 @@ theorem XRuns.X_eq {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List L
   | cons step _ ih => exact (step.X_succ).trans ih
 
 /-- `X` spends exactly one unit of fuel per instruction it executes. -/
-theorem XRuns.length {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.length {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre post : State} (h : XRuns validJumps fuel pre trace rem post) :
     trace.length + rem = fuel := by
   induction h with
   | refl => simp
   | cons _ _ ih => simp only [List.length_cons]; omega
 
-theorem XRuns.rem_le {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.rem_le {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre post : State} (h : XRuns validJumps fuel pre trace rem post) : rem ≤ fuel :=
   h.length ▸ Nat.le_add_left _ _
 
-theorem XRuns.trans {validJumps : Array UInt256} {f g r : ℕ} {xs ys : List Labelled}
+theorem XRuns.trans {validJumps : Array UInt256} {f g r : Nat} {xs ys : List Labelled}
     {s₀ s₁ s₂ : State}
     (h₁ : XRuns validJumps f s₀ xs g s₁) (h₂ : XRuns validJumps g s₁ ys r s₂) :
     XRuns validJumps f s₀ (xs ++ ys) r s₂ := by
@@ -388,7 +323,7 @@ theorem XRuns.trans {validJumps : Array UInt256} {f g r : ℕ} {xs ys : List Lab
 
 /-- Each trace entry is a genuine `XStepAt` of this run, and the entry's fuel is
 the fuel `X` had left when it reached that instruction. -/
-theorem XRuns.head_step {validJumps : Array UInt256} {fuel gasCost rem : ℕ}
+theorem XRuns.head_step {validJumps : Array UInt256} {fuel gasCost rem : Nat}
     {instr : Instruction} {trace : List Labelled} {pre post : State}
     (h : XRuns validJumps fuel pre ((fuel - 1, gasCost, instr) :: trace) rem post) :
     ∃ mid, XStepAt validJumps (fuel - 1) gasCost pre mid ∧
@@ -397,15 +332,15 @@ theorem XRuns.head_step {validJumps : Array UInt256} {fuel gasCost rem : ℕ}
   | cons step tail => exact ⟨_, step, rfl, tail⟩
 
 /-- An `X`-run that exhausts its fuel without halting runs out of fuel. -/
-theorem XRuns.X_outOfFuel {validJumps : Array UInt256} {fuel : ℕ} {trace : List Labelled}
+theorem XRuns.X_outOfFuel {validJumps : Array UInt256} {fuel : Nat} {trace : List Labelled}
     {pre post : State} (h : XRuns validJumps fuel pre trace 0 post) :
     X fuel validJumps pre = .error .OutOfFuel := by
   rw [h.X_eq, X_zero]
 
 /-- An `X`-run followed by a normal halt determines `X`'s result. -/
-theorem XRuns.X_success {validJumps : Array UInt256} {fuel rem : ℕ} {trace : List Labelled}
+theorem XRuns.X_success {validJumps : Array UInt256} {fuel rem : Nat} {trace : List Labelled}
     {pre halting mid post : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
-    {gasCost : ℕ} {o : ByteArray}
+    {gasCost : Nat} {o : ByteArray}
     (hrun : XRuns validJumps fuel pre trace (rem + 1) halting)
     (hdec : decodeAt halting = (w, arg))
     (hZ : Z validJumps w halting = .ok (mid, gasCost))
@@ -428,11 +363,11 @@ machine state. -/
 
 /-- The state `EVM.step` hands to an opcode implementation: one more instruction
 counted, and this instruction's gas already deducted. -/
-def stepPre (gasCost : ℕ) (pre : State) : State :=
+def stepPre (gasCost : Nat) (pre : State) : State :=
   { pre with execLength := pre.execLength + 1,
              gasAvailable := pre.gasAvailable - UInt256.ofNat gasCost }
 
-theorem step_JUMPDEST (fuel gasCost : ℕ) (pre : State) :
+theorem step_JUMPDEST (fuel gasCost : Nat) (pre : State) :
     StepOk (fuel + 1) gasCost (.JUMPDEST, none) pre (stepPre gasCost pre).incrPC := by
   rfl
 
@@ -449,16 +384,15 @@ theorem Z_JUMPDEST (validJumps : Array UInt256) (pre : State)
       = .ok ({pre with gasAvailable := pre.gasAvailable - UInt256.ofNat 0},
              GasConstants.Gjumpdest) := by
   simp only [GasConstants.Gjumpdest] at hgas
-  simp only [Z, W, memoryExpansionCost, memoryExpansionCost.μᵢ', Nat.sub_self, C',
-    GasConstants.Gjumpdest]
-  rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-  simp only [δ, α, Operation.isCreate, reduceIte, reduceCtorEq, false_and, Bind.bind, Except.bind,
-    pure, Except.pure]
+  simp only [Z, X_Z, X_W, δ, α, Option.getD, Nat.not_lt_zero,
+    memoryExpansionCost, memoryExpansionCost.μᵢ', Nat.sub_self, C',
+    GasConstants.Gjumpdest, Operation.isCreate, reduceIte, reduceCtorEq, false_and]
+  rw [ite_eq_right (by omega)]
   simp [hstack]
 
 /-- `XStepAt` is inhabited: every `JUMPDEST` that `X` can pay for is one
 non-halting iteration of `X`. -/
-theorem xStepAt_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : State}
+theorem xStepAt_JUMPDEST {validJumps : Array UInt256} {fuel : Nat} {pre : State}
     (hdec : decodeAt pre = (.JUMPDEST, none))
     (hgas : GasConstants.Gjumpdest ≤ (pre.gasAvailable - UInt256.ofNat 0).toNat)
     (hstack : pre.stack.length ≤ 1024) :
@@ -471,7 +405,7 @@ theorem xStepAt_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : State}
   · simp only [hdec]; exact H_JUMPDEST _
 
 /-- `XRuns` is inhabited beyond `refl`, so the `X`-level API is not vacuous. -/
-theorem xRuns_one_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : State}
+theorem xRuns_one_JUMPDEST {validJumps : Array UInt256} {fuel : Nat} {pre : State}
     (hdec : decodeAt pre = (.JUMPDEST, none))
     (hgas : GasConstants.Gjumpdest ≤ (pre.gasAvailable - UInt256.ofNat 0).toNat)
     (hstack : pre.stack.length ≤ 1024) :
@@ -484,7 +418,7 @@ theorem xRuns_one_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : Stat
   rwa [hdec] at h
 
 /-- `Runs` is inhabited at every pre-state: two `JUMPDEST`s advance the counter twice. -/
-theorem runs_two_JUMPDEST (fuel gasCost : ℕ) (pre : State) :
+theorem runs_two_JUMPDEST (fuel gasCost : Nat) (pre : State) :
     Runs [(fuel + 1, gasCost, (.JUMPDEST, none)), (fuel + 1, gasCost, (.JUMPDEST, none))] pre
       (stepPre gasCost (stepPre gasCost pre).incrPC).incrPC :=
   .cons (step_JUMPDEST ..) (.one (step_JUMPDEST ..))

@@ -1,13 +1,9 @@
 import EvmYul.UInt256
-import Mathlib.Data.Finmap
-import EvmYul.FFI.ffi
 
 -- (195)
-def BE : ℕ → ByteArray := List.toByteArray ∘ EvmYul.toBytesBigEndian
+def BE : Nat → ByteArray := List.toByteArray ∘ EvmYul.toBytesBigEndian
 
 namespace EvmYul
-
-def chainId : ℕ := 1
 
 /-- Encodes a 256-bit word as 32 big-endian bytes. Departure from upstream: uses pure `List`
 operations so the kernel can unfold it; see `ByteArray.write` for the trade-off. -/
@@ -61,17 +57,29 @@ abbrev AccountAddress : Type := Fin AccountAddress.size
 instance : Ord AccountAddress where
   compare a₁ a₂ := compare a₁.val a₂.val
 
+instance : Std.TransCmp (compare : AccountAddress → AccountAddress → Ordering) where
+  eq_swap {a b} :=
+    Std.OrientedCmp.eq_swap (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val)
+  isLE_trans {a b c} h₁ h₂ :=
+    Std.TransCmp.isLE_trans (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val) (c := c.val) h₁ h₂
+
+instance : Std.LawfulEqCmp (compare : AccountAddress → AccountAddress → Ordering) where
+  eq_of_compare {a b} h :=
+    Fin.ext (Std.LawfulEqCmp.eq_of_compare (cmp := (compare : Nat → Nat → Ordering)) (a := a.val) (b := b.val) h)
+  compare_self {a} :=
+    Std.ReflCmp.compare_self (cmp := (compare : Nat → Nat → Ordering)) (a := a.val)
+
 instance : Inhabited AccountAddress := ⟨Fin.ofNat _ 0⟩
 
 namespace AccountAddress
 
-def ofNat (n : ℕ) : AccountAddress := Fin.ofNat _ n
+def ofNat (n : Nat) : AccountAddress := Fin.ofNat _ n
 def ofUInt256 (v : UInt256) : AccountAddress := Fin.ofNat _ (v.val % AccountAddress.size)
 instance {n : Nat} : OfNat AccountAddress n := ⟨Fin.ofNat _ n⟩
 
 def toByteArray (a : AccountAddress) : ByteArray :=
-  let b := BE a
-  ffi.ByteArray.zeroes ⟨20 - b.size⟩ ++ b
+  let b := toBytesBigEndian a.val
+  List.toByteArray (List.replicate (20 - b.length) 0 ++ b)
 
 end AccountAddress
 
@@ -90,6 +98,12 @@ instance : ToString Identifier := inferInstanceAs (ToString String)
 instance : Inhabited Identifier := inferInstanceAs (Inhabited String)
 instance : DecidableEq Identifier := inferInstanceAs (DecidableEq String)
 instance : Repr Identifier := inferInstanceAs (Repr String)
+instance : Hashable Identifier := inferInstanceAs (Hashable String)
+instance : Ord Identifier := inferInstanceAs (Ord String)
+instance : Std.TransCmp (compare : Identifier → Identifier → Ordering) :=
+  inferInstanceAs (Std.TransCmp (compare : String → String → Ordering))
+instance : Std.LawfulEqCmp (compare : Identifier → Identifier → Ordering) :=
+  inferInstanceAs (Std.LawfulEqCmp (compare : String → String → Ordering))
 
 namespace NaryNotation
 
@@ -98,7 +112,7 @@ scoped syntax "!nary[" ident "^" num "]" : term
 open Lean in
 scoped macro_rules
   | `(!nary[ $idn:ident ^ $nat:num ]) =>
-    let rec go (n : ℕ) : MacroM Term :=
+    let rec go (n : Nat) : MacroM Term :=
       match n with
         | 0     => `($idn)
         | n + 1 => do `($idn → $(←go n))
@@ -149,17 +163,12 @@ partial def Nat.toHex (n : Nat) : String :=
   then hexDigitRepr n
   else (toHex (n / 16)) ++ hexDigitRepr (n % 16)
 
-def hexOfByte (byte : UInt8) : String :=
-  hexDigitRepr (byte.toNat >>> 4 &&& 0b00001111) ++
-  hexDigitRepr (byte.toNat &&& 0b00001111)
-
-def toHex (bytes : ByteArray) : String :=
-  bytes.foldl (init := "") λ acc byte ↦ acc ++ hexOfByte byte
+export EvmYul (hexOfByte toHex)
 
 /-- Add `0`s to make the hex representation valid for `ByteArray.ofBlob` -/
-def padLeft (n : ℕ) (s : String) :=
+def padLeft (n : Nat) (s : String) :=
   let l := s.length
-  if l < n then String.replicate (n - l) '0' ++ s else s
+  if l < n then String.ofList (List.replicate (n - l) '0') ++ s else s
 
 /--
 TODO - Well this is ever so slightly unfortunate.
@@ -218,22 +227,27 @@ def getBlob? (s : String) : Except String Blob :=
 
 def getBlob! (s : String) : Blob := getBlob? s |>.toOption.get!
 
+private def toHexPairs : List Char → List (List Char)
+  | [] => []
+  | [a] => [[a]]
+  | a :: b :: rest => [a, b] :: toHexPairs rest
+
 def ByteArray.ofBlob (self : Blob) : Except String ByteArray := do
-  let chunks ← self.toList.toChunks 2 |>.mapM ofHex?
+  let chunks ← toHexPairs self.toList |>.mapM ofHex?
   pure ⟨chunks.toArray⟩
 
 /-- Reads `size` bytes from `start`, zero-padding on the right. Departure from upstream: slices via
 `List.drop`/`List.take` so the kernel can unfold it, and pads with `Array.replicate` instead of
 `ffi.ByteArray.zeroes`, whose `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can
 be `2³²`); see `ByteArray.write`. -/
-def ByteArray.readBytes (source : ByteArray) (start size : ℕ) : ByteArray :=
+def ByteArray.readBytes (source : ByteArray) (start size : Nat) : ByteArray :=
   let read :=
     ⟨⟨source.data.toList.drop start |>.take size⟩⟩
   read ++ ⟨Array.replicate (size - read.size) 0⟩
 
 /-- Reads up to `len` bytes from `addr` without padding. Departure from upstream: clamps to
 `source.size - addr` and slices via `List` operations; see `ByteArray.write`. -/
-def ByteArray.readWithoutPadding (source : ByteArray) (addr len : ℕ) : ByteArray :=
+def ByteArray.readWithoutPadding (source : ByteArray) (addr len : Nat) : ByteArray :=
   if addr ≥ source.size then .empty else
     let len := min len (source.size - addr)
     ⟨⟨source.data.toList.drop addr |>.take len⟩⟩
@@ -244,54 +258,9 @@ private def inf := 2^66
 Departure from upstream: pads with `Array.replicate` instead of `ffi.ByteArray.zeroes`, whose
 `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can be `2³²`); see
 `ByteArray.write`. -/
-def ByteArray.readWithPadding (source : ByteArray) (addr len : ℕ) : ByteArray :=
+def ByteArray.readWithPadding (source : ByteArray) (addr len : Nat) : ByteArray :=
   let read := source.readWithoutPadding addr len
   read ++ ⟨Array.replicate (len - read.size) 0⟩
-
-theorem ByteArray.readWithPadding_data_toList (mem : ByteArray) (off len : Nat) :
-    (mem.readWithPadding off len).data.toList =
-      (List.range len).map (fun i => mem.data.toList.getD (off + i) 0) := by
-  have hms : mem.data.toList.length = mem.size := Array.length_toList
-  unfold ByteArray.readWithPadding ByteArray.readWithoutPadding
-  by_cases hge : off ≥ mem.size
-  · simp only [hge, ↓reduceIte, ByteArray.data_append, Array.toList_append, Array.toList_replicate]
-    have hsz0 : ByteArray.empty.size = 0 := rfl
-    have hempty : ByteArray.empty.data.toList = [] := rfl
-    rw [hsz0, hempty, List.nil_append, Nat.sub_zero]
-    refine List.ext_getElem (by simp) fun i h₁ h₂ => ?_
-    have hi : i < len := by simpa using h₁
-    simp only [List.getElem_replicate, List.getElem_map, List.getElem_range]
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
-    rfl
-  · simp only [hge, ↓reduceIte, ByteArray.data_append, Array.toList_append, Array.toList_replicate]
-    set rlen := min len (mem.size - off)
-    have htakeLen : ((mem.data.toList.drop off).take rlen).length = rlen := by
-      simp only [List.length_take, List.length_drop, hms]; omega
-    have hsz : (ByteArray.mk ⟨(mem.data.toList.drop off).take rlen⟩).size = rlen := by
-      change ((mem.data.toList.drop off).take rlen).length = rlen
-      exact htakeLen
-    rw [hsz]
-    refine List.ext_getElem (by simp [htakeLen]; omega) fun i h₁ h₂ => ?_
-    have hi : i < len := by simpa using h₂
-    simp only [List.getElem_map, List.getElem_range]
-    by_cases hir : i < rlen
-    · rw [List.getElem_append_left (by omega), List.getElem_take, List.getElem_drop,
-        List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
-      rfl
-    · rw [List.getElem_append_right (by omega), List.getElem_replicate,
-        List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
-      rfl
-
-theorem ByteArray.size_readWithPadding (mem : ByteArray) (off len : Nat) :
-    (mem.readWithPadding off len).size = len := by
-  rw [← ByteArray.size_data, ← Array.length_toList, ByteArray.readWithPadding_data_toList]
-  simp
-
-theorem ByteArray.getElem_readWithPadding (mem : ByteArray) (off len i : Nat) (hi : i < len) :
-    (mem.readWithPadding off len).data[i]'(by simpa [size_readWithPadding] using hi) =
-      mem.data[off + i]?.getD 0 := by
-  rw [← Array.getElem_toList]
-  simp [readWithPadding_data_toList, List.getD_eq_getElem?_getD]
 
 inductive 𝕋 where
   | 𝔹 : ByteArray → 𝕋
@@ -299,7 +268,7 @@ inductive 𝕋 where
   deriving Repr, BEq
 
 
-def lengthRLP (rlp : ByteArray) : Option ℕ :=
+def lengthRLP (rlp : ByteArray) : Option Nat :=
   let len := rlp.size
   if len = 0 then
     none
@@ -426,8 +395,6 @@ def RLP (t : 𝕋) : Option ByteArray :=
 
 end
 
-def myByteArray : ByteArray := ⟨#[1, 2, 3]⟩
-
 /-- Writes `len` bytes at `destAddr`: the bytes of `source` from `sourceAddr`, then zeroes if
 `source` ends first. Zeroes fill any gap between the end of `dest` and `destAddr`, so the result
 has size `max dest.size (destAddr + len)` when `len > 0`.
@@ -440,9 +407,9 @@ performs several `List` traversals over `source`, `dest`, and materialized paddi
 proportional to `source.size + dest.size + destAddr + len`. -/
 def ByteArray.write
   (source : ByteArray)
-  (sourceAddr : ℕ)
+  (sourceAddr : Nat)
   (dest : ByteArray)
-  (destAddr len : ℕ)
+  (destAddr len : Nat)
   : ByteArray
 :=
   if len = 0 then dest else
@@ -451,3 +418,29 @@ def ByteArray.write
     let destBytes := dest.data.toList
     let pre := destBytes ++ List.replicate (destAddr - destBytes.length) 0
     ⟨⟨pre.take destAddr ++ writeBytes ++ destBytes.drop (destAddr + len)⟩⟩
+
+namespace EvmYul
+
+namespace UInt256
+
+def fromBlob? (blob : Blob) : Except String UInt256 :=
+  .ofNat <$> ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
+    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
+
+def fromBlob! (blob : Blob) : UInt256 := fromBlob? blob |>.toOption.get!
+
+end UInt256
+
+def Nat.fromBlob? (blob : Blob) : Except String Nat :=
+  ((·.1) <| blob.foldr (init := (.ok 0, 0)) λ digit (acc, exp) ↦
+    (do pure <| (←acc) + (16 ^ exp) * (←cToHex? digit), exp + 1))
+
+namespace AccountAddress
+
+def fromBlob? (s : Blob) : Except String AccountAddress := (Fin.ofNat _ ·.toNat) <$> UInt256.fromBlob? s
+
+def fromBlob! (blob : Blob) : AccountAddress := fromBlob? blob |>.toOption.get!
+
+end AccountAddress
+
+end EvmYul
