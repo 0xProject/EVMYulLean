@@ -1,11 +1,13 @@
 import EvmYul.EVM.State
 import EvmYul.EVM.Semantics
 import EvmYul.EVM.Gas
-import EvmYul.Specs.ConformMultiFork
+import Conform.MultiFork
 import EvmYul.Wheels
 
 import EvmYul.State.TransactionOps
 import EvmYul.State.Withdrawal
+import EvmYul.State.TrieRoot
+import EvmYul.State.BlockRLP
 
 import EvmYul.Maps.AccountMap
 import EvmYul.SpongeHash.Keccak256
@@ -20,7 +22,7 @@ namespace EvmYul
 
 namespace Conform
 
-private def conformChainId : ℕ := 1
+private def conformChainId : Nat := 1
 
 def VerySlowTests : Array String := #[]
 
@@ -122,7 +124,7 @@ def executeTransaction
   (fork : EVM.Fork := .Cancun)
   : Except EVM.Exception EVM.State
 := do
-  let _fuel : ℕ := transaction.base.gasLimit.toNat + 5
+  let _fuel : Nat := transaction.base.gasLimit.toNat + 5
 
   let (ypState, substate, statusCode, totalGasUsed) ←
     EVM.Υ _fuel
@@ -199,12 +201,12 @@ def validateHeaderBeforeTransactions
 
 def validateTransaction
   (σ : AccountMap .EVM)
-  (chainId : ℕ)
+  (chainId : Nat)
   (header : BlockHeader)
-  (totalGasUsedInBlock : ℕ)
+  (totalGasUsedInBlock : Nat)
   (T : Transaction)
   (fork : EVM.Fork := .Cancun)
-  (blobGasUsedInBlock : ℕ := 0)
+  (blobGasUsedInBlock : Nat := 0)
   : Except EVM.Exception AccountAddress
 := do
   match T with
@@ -238,7 +240,7 @@ def validateTransaction
   if H_f > maxFeePerGas.toNat then
     throw <| .TransactionException .INSUFFICIENT_MAX_FEE_PER_GAS
 
-  let g₀ : ℕ := EVM.intrinsicGas T fork
+  let g₀ : Nat := EVM.intrinsicGas T fork
   if T.base.gasLimit.toNat < g₀ then
     throw <| .TransactionException .INTRINSIC_GAS_TOO_LOW
   match T with
@@ -277,11 +279,11 @@ def validateTransaction
 
   let some T_RLP := RLP (← (L_X T)) | throw <| .TransactionException .IllFormedRLP
 
-  let r : ℕ := fromByteArrayBigEndian T.base.r
-  let s : ℕ := fromByteArrayBigEndian T.base.s
+  let r : Nat := fromByteArrayBigEndian T.base.r
+  let s : Nat := fromByteArrayBigEndian T.base.s
   if 0 ≥ r ∨ r ≥ secp256k1n then throw <| .TransactionException .INVALID_SIGNATURE_VRS
   if 0 ≥ s ∨ s > secp256k1n / 2 then throw <| .TransactionException .INVALID_SIGNATURE_VRS
-  let v : ℕ := -- (324)
+  let v : Nat := -- (324)
     match T with
       | .legacy t =>
         let w := t.w.toNat
@@ -319,7 +321,7 @@ def validateTransaction
     throw <| .TransactionException .NONCE_MISMATCH_TOO_LOW
   if T.base.nonce > senderNonce then
     throw <| .TransactionException .NONCE_MISMATCH_TOO_HIGH
-  let v₀ : ℕ ← do
+  let v₀ : Nat ← do
     match T with
       | .legacy t | .access t =>
         if t.gasLimit.toNat * t.gasPrice.toNat > 2^256 then
@@ -524,8 +526,8 @@ def runSystemCall
   | some acc =>
     if acc.code.isEmpty then s
     else
-      let systemCallGas : ℕ := 30000000
-      let fuel : ℕ := systemCallGas + 5
+      let systemCallGas : Nat := 30000000
+      let fuel : Nat := systemCallGas + 5
       let callResult :=
         EVM.Θ fuel
           []

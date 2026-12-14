@@ -2,6 +2,8 @@
 https://docs.soliditylang.org/en/v0.8.9/yul.html
 -/
 
+import Std.Data.TreeMap
+
 import EvmYul.UInt256
 import EvmYul.Operations
 import EvmYul.Wheels
@@ -55,17 +57,16 @@ end
 
 structure YulContract where
   dispatcher : Yul.Ast.Stmt
-  functions : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition)
+  functions : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare
   deriving Inhabited
 
 instance : Repr YulContract where
   reprPrec _ _ := "YulContract" -- TODO: implement an actual `reprPrec` for YulContract
 
 instance : BEq YulContract where
-  beq a b := 
+  beq a b :=
     a.dispatcher == b.dispatcher
-    && (a.functions.keys == b.functions.keys &&
-        a.functions.all (λ k _ => a.functions.lookup k == b.functions.lookup k))
+    && a.functions.toList == b.functions.toList
 
 abbrev contractCode (τ : OperationType) :=
   match τ with

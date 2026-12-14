@@ -137,17 +137,17 @@ def sstore {τ} (self : State τ) (spos sval : UInt256) : State τ :=
   let v := σ_Iₐ.getD spos ⟨0⟩
   let v' := sval
 
-  let r_dirtyclear : ℤ :=
+  let r_dirtyclear : Int :=
     if v₀ ≠ .ofNat 0 && v = .ofNat 0 then - GasConstants.Rsclear else
     if v₀ ≠ .ofNat 0 && v' = .ofNat 0 then GasConstants.Rsclear else
     0
 
-  let r_dirtyreset : ℤ :=
+  let r_dirtyreset : Int :=
     if v₀ = v' && v₀ = .ofNat 0 then GasConstants.Gsset - GasConstants.Gwarmaccess else
     if v₀ = v' && v₀ ≠ .ofNat 0 then GasConstants.Gsreset - GasConstants.Gwarmaccess else
     0
 
-  let ΔAᵣ : ℤ :=
+  let ΔAᵣ : Int :=
     if v ≠ v' && v₀ = v && v' = .ofNat 0 then GasConstants.Rsclear else
     if v ≠ v' && v₀ ≠ v then r_dirtyclear + r_dirtyreset else
     0

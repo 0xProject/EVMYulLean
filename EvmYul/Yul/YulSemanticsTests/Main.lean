@@ -40,7 +40,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -380,7 +380,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -657,7 +657,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -1075,7 +1075,7 @@ dispatcher :=
                 }
                 revert_error_42b3090547df1d2001c96683413b8cf91c1b902ef5e3cb8d9f6f304cf7446f74()
             } >,
-functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ Yul.Ast.FunctionDefinition))
+functions := (∅ : Std.TreeMap YulFunctionName Yul.Ast.FunctionDefinition compare)
 
             |>.insert
           "revert_error_ca66f745a3ce8ff40e2ccaf1ad45db7774001b90d25810abd9040049be7bf4bb"
@@ -1537,7 +1537,7 @@ def callExtraArgsRejectedTest : Bool :=
     | _ => false
 
 /-- When `activeWords = 2²⁵¹`, `activeWords ⋅ 32` wraps to `0` in `UInt256`, while `lookupMemory`
-compares in `ℕ` and still reads byte 0. -/
+compares in `Nat` and still reads byte 0. -/
 def lookupMemoryHighActiveWordsTest : Bool := Id.run do
   let base := stateEg₁.toSharedState
   let parent := { base with
@@ -1562,7 +1562,7 @@ def leaveUnassignedReturnTest : Bool :=
   >
   let code : YulContract := {
     dispatcher := <s { } >,
-    functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ FunctionDefinition)).insert "early" fEarly
+    functions := (∅ : Std.TreeMap YulFunctionName FunctionDefinition compare).insert "early" fEarly
   }
   let base := stateEg₁.toSharedState
   let owner := base.executionEnv.codeOwner
@@ -1595,7 +1595,7 @@ def forLoopControlFlowTest : Bool :=
   >
   let code : YulContract := {
     dispatcher := <s { } >,
-    functions := (∅ : Finmap (fun (_ : YulFunctionName) ↦ FunctionDefinition)).insert "loopSum" fLoop
+    functions := (∅ : Std.TreeMap YulFunctionName FunctionDefinition compare).insert "loopSum" fLoop
   }
   let base := stateEg₁.toSharedState
   let owner := base.executionEnv.codeOwner

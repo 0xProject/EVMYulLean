@@ -1,4 +1,5 @@
 import EvmYul.EVM.Proof.Execution
+import EvmYul.Proof.Storage
 
 /-! # Observations and frames
 
@@ -23,238 +24,6 @@ hypothesis it does not reduce, and the proof has to fight `X`'s `CREATE`/`CALL`
 branches.
 -/
 
-namespace EvmYul
-
-/-! ## Storage is a key-local map -/
-
-namespace Storage
-
-/-- Writing one storage key leaves every other key alone. -/
-theorem getD_insert_of_ne (σ : Storage) {k k' v d : UInt256} (h : k ≠ k') :
-    (σ.insert k v).getD k' d = σ.getD k' d := by
-  rw [Std.TreeMap.getD_insert, ite_eq_right]
-  simpa using h
-
-/-- Clearing one storage key leaves every other key alone. -/
-theorem getD_erase_of_ne (σ : Storage) {k k' d : UInt256} (h : k ≠ k') :
-    (σ.erase k).getD k' d = σ.getD k' d := by
-  rw [Std.TreeMap.getD_erase, ite_eq_right]
-  simpa using h
-
-theorem getD_insert_self (σ : Storage) {k v d : UInt256} :
-    (σ.insert k v).getD k d = v := by
-  rw [Std.TreeMap.getD_insert, ite_eq_left]
-  simp
-
-theorem getD_erase_self (σ : Storage) {k d : UInt256} :
-    (σ.erase k).getD k d = d := by
-  rw [Std.TreeMap.getD_erase, ite_eq_left]
-  simp
-
-end Storage
-
-/-! ## Account storage is key-local
-
-`Account.updateStorage` is not a plain insert: writing zero *erases* the key, so
-that the account's storage stays in the canonical form the state root is computed
-from. Both branches are key-local, and both agree with `lookupStorage` at the key
-written, which is what makes the distinction invisible to an observer. -/
-
-namespace Account
-
-variable {τ : OperationType}
-
-/-- Reading back the key just written yields the value written — including when
-the value is zero and the key was therefore erased rather than inserted. -/
-@[simp] theorem lookupStorage_updateStorage_self (acc : Account τ) (k v : UInt256) :
-    (acc.updateStorage k v).lookupStorage k = v := by
-  unfold updateStorage lookupStorage
-  by_cases hv : v = default
-  · subst hv
-    simp only [beq_self_eq_true, ite_true]
-    exact Storage.getD_erase_self _
-  · rw [ite_eq_right (by simpa using hv)]
-    exact Storage.getD_insert_self _
-
-/-- An `SSTORE` to one key is invisible at every other key of the same account. -/
-theorem lookupStorage_updateStorage_of_ne (acc : Account τ) {k k' v : UInt256} (h : k ≠ k') :
-    (acc.updateStorage k v).lookupStorage k' = acc.lookupStorage k' := by
-  unfold updateStorage lookupStorage
-  by_cases hv : v = default
-  · rw [ite_eq_left (by simpa using hv)]
-    exact Storage.getD_erase_of_ne _ h
-  · rw [ite_eq_right (by simpa using hv)]
-    exact Storage.getD_insert_of_ne _ h
-
-/-- `updateStorage` touches storage only: nonce, balance, code and transient
-storage are untouched. -/
-@[simp] theorem updateStorage_nonce (acc : Account τ) (k v : UInt256) :
-    (acc.updateStorage k v).nonce = acc.nonce := by
-  unfold updateStorage; split <;> rfl
-
-@[simp] theorem updateStorage_balance (acc : Account τ) (k v : UInt256) :
-    (acc.updateStorage k v).balance = acc.balance := by
-  unfold updateStorage; split <;> rfl
-
-@[simp] theorem updateStorage_code (acc : Account τ) (k v : UInt256) :
-    (acc.updateStorage k v).code = acc.code := by
-  unfold updateStorage; split <;> rfl
-
-@[simp] theorem updateStorage_tstorage (acc : Account τ) (k v : UInt256) :
-    (acc.updateStorage k v).tstorage = acc.tstorage := by
-  unfold updateStorage; split <;> rfl
-
-end Account
-
-/-! ## The account map is address-local -/
-
-namespace State
-
-variable {τ : OperationType}
-
-@[simp] theorem lookupAccount_setAccount_self (σ : State τ) (a : AccountAddress) (acc : Account τ) :
-    (σ.setAccount a acc).lookupAccount a = some acc := by
-  unfold setAccount lookupAccount
-  simp
-
-/-- Writing one account leaves every other account alone. This is the frame that
-makes "unrelated accounts are untouched" provable. -/
-theorem lookupAccount_setAccount_of_ne (σ : State τ) {a b : AccountAddress} (acc : Account τ)
-    (h : a ≠ b) : (σ.setAccount a acc).lookupAccount b = σ.lookupAccount b := by
-  unfold setAccount lookupAccount
-  rw [Std.TreeMap.get?_eq_getElem?, Std.TreeMap.get?_eq_getElem?,
-    Std.TreeMap.getElem?_insert, ite_eq_right]
-  simpa using h
-
-/-- The value an `SLOAD` of `(a, k)` would read: the storage of account `a` at key
-`k`, defaulting to zero for an account that does not exist. This is the
-observation that a storage-locality statement is about. -/
-def storageAt (σ : State τ) (a : AccountAddress) (k : UInt256) : UInt256 :=
-  (σ.lookupAccount a).option ⟨0⟩ (Account.lookupStorage (k := k))
-
-theorem storageAt_of_lookup_some {σ : State τ} {a : AccountAddress} {k : UInt256}
-    {acc : Account τ} (h : σ.lookupAccount a = some acc) :
-    σ.storageAt a k = acc.lookupStorage k := by
-  simp only [storageAt, h, Option.option]
-
-/-- An account that does not exist reads as zero at every key, which is what makes
-the locality theorems below unconditional. -/
-theorem storageAt_of_lookup_none {σ : State τ} {a : AccountAddress} {k : UInt256}
-    (h : σ.lookupAccount a = none) : σ.storageAt a k = ⟨0⟩ := by
-  simp only [storageAt, h, Option.option]
-
-end State
-
-/-! ## `SSTORE`
-
-`sstore` does three things at once: it writes the key, it warms `(Iₐ, k)`, and it
-adjusts the refund counter. Only the first is observable as storage. Every
-theorem below is about an *arbitrary* pre-state, so none of them assumes the
-account exists — where existence matters it is a hypothesis, and where it does
-not (`logSeries`, `executionEnv`) the theorem is unconditional. -/
-
-namespace State
-
-/-- `sstore` is guarded by a lookup of the executing account: with no such
-account it is a no-op, so the refund counter and the warm-key set move only on
-the branch that actually writes. -/
-theorem sstore_of_lookup_none {σ : State .EVM} {k v : UInt256}
-    (hacc : σ.lookupAccount σ.executionEnv.codeOwner = none) : σ.sstore k v = σ := by
-  simp only [State.sstore, State.lookupAccount] at hacc ⊢
-  simp only [hacc, Option.option]
-
-/-- With the executing account present, `sstore` is exactly one account write. -/
-theorem sstore_accountMap {σ : State .EVM} {k v : UInt256} {acc : Account .EVM}
-    (hacc : σ.lookupAccount σ.executionEnv.codeOwner = some acc) :
-    (σ.sstore k v).accountMap
-      = σ.accountMap.insert σ.executionEnv.codeOwner (acc.updateStorage k v) := by
-  simp only [State.sstore, State.lookupAccount] at hacc ⊢
-  simp only [hacc, Option.option]
-  rfl
-
-/-- The executing account after an `SSTORE` is the pre-state account with the key
-written. -/
-theorem lookupAccount_sstore_self {σ : State .EVM} {k v : UInt256} {acc : Account .EVM}
-    (hacc : σ.lookupAccount σ.executionEnv.codeOwner = some acc) :
-    (σ.sstore k v).lookupAccount σ.executionEnv.codeOwner = some (acc.updateStorage k v) := by
-  show (σ.sstore k v).accountMap.get? _ = _
-  rw [sstore_accountMap hacc]
-  exact lookupAccount_setAccount_self σ _ _
-
-/-- `SSTORE` writes the key it was given. -/
-theorem storageAt_sstore_self {σ : State .EVM} {k v : UInt256} {acc : Account .EVM}
-    (hacc : σ.lookupAccount σ.executionEnv.codeOwner = some acc) :
-    (σ.sstore k v).storageAt σ.executionEnv.codeOwner k = v := by
-  rw [storageAt_of_lookup_some (lookupAccount_sstore_self hacc)]
-  exact Account.lookupStorage_updateStorage_self acc k v
-
-/-- **Storage key locality.** `SSTORE` is invisible at every other key of the
-executing account. -/
-theorem storageAt_sstore_of_ne_key {σ : State .EVM} {k k' v : UInt256}
-    (h : k ≠ k') :
-    (σ.sstore k v).storageAt σ.executionEnv.codeOwner k'
-      = σ.storageAt σ.executionEnv.codeOwner k' := by
-  cases hacc : σ.lookupAccount σ.executionEnv.codeOwner with
-  | none => rw [sstore_of_lookup_none hacc]
-  | some acc =>
-      rw [storageAt_of_lookup_some (lookupAccount_sstore_self hacc),
-        storageAt_of_lookup_some hacc]
-      exact Account.lookupStorage_updateStorage_of_ne acc h
-
-/-- **Unrelated accounts.** `SSTORE` writes only the executing account. -/
-theorem lookupAccount_sstore_of_ne {σ : State .EVM} {k v : UInt256} {a : AccountAddress}
-    (h : a ≠ σ.executionEnv.codeOwner) :
-    (σ.sstore k v).lookupAccount a = σ.lookupAccount a := by
-  cases hacc : σ.lookupAccount σ.executionEnv.codeOwner with
-  | none => rw [sstore_of_lookup_none hacc]
-  | some acc =>
-      show (σ.sstore k v).accountMap.get? a = _
-      rw [sstore_accountMap hacc]
-      exact lookupAccount_setAccount_of_ne σ _ (Ne.symm h)
-
-/-- **Unrelated storage.** `SSTORE` is invisible at every key of every other
-account: the two locality theorems combined. -/
-theorem storageAt_sstore_of_ne_addr {σ : State .EVM} {k k' v : UInt256} {a : AccountAddress}
-    (h : a ≠ σ.executionEnv.codeOwner) :
-    (σ.sstore k v).storageAt a k' = σ.storageAt a k' := by
-  unfold storageAt
-  rw [lookupAccount_sstore_of_ne h]
-
-/-- `SSTORE` emits no log. -/
-@[simp] theorem sstore_logSeries (σ : State .EVM) (k v : UInt256) :
-    (σ.sstore k v).substate.logSeries = σ.substate.logSeries := by
-  cases hacc : σ.lookupAccount σ.executionEnv.codeOwner with
-  | none => rw [sstore_of_lookup_none hacc]
-  | some acc =>
-      simp only [State.sstore, State.lookupAccount] at hacc ⊢
-      simp only [hacc, Option.option]
-      rfl
-
-/-- `SSTORE` does not change who is executing, so iterating the locality
-theorems above along a run does not require re-establishing the address. -/
-@[simp] theorem sstore_executionEnv (σ : State .EVM) (k v : UInt256) :
-    (σ.sstore k v).executionEnv = σ.executionEnv := by
-  cases hacc : σ.lookupAccount σ.executionEnv.codeOwner with
-  | none => rw [sstore_of_lookup_none hacc]
-  | some acc =>
-      simp only [State.sstore, State.lookupAccount] at hacc ⊢
-      simp only [hacc, Option.option]
-      rfl
-
-/-- `SSTORE` does not touch the pre-transaction snapshot the refund is computed
-against. -/
-@[simp] theorem sstore_σ₀ (σ : State .EVM) (k v : UInt256) : (σ.sstore k v).σ₀ = σ.σ₀ := by
-  cases hacc : σ.lookupAccount σ.executionEnv.codeOwner with
-  | none => rw [sstore_of_lookup_none hacc]
-  | some acc =>
-      simp only [State.sstore, State.lookupAccount] at hacc ⊢
-      simp only [hacc, Option.option]
-      rfl
-
-end State
-
-end EvmYul
-
 namespace EvmYul.EVM.Proof.Observation
 
 open EvmYul EvmYul.EVM EvmYul.EVM.Proof
@@ -269,7 +38,7 @@ once per opcode. -/
 
 /-- The post-state of an instruction that pops two words and rewrites only the
 machine state: `MSTORE`, `MSTORE8`, `RETURN`, `REVERT`. -/
-def afterMachineOp (gasCost : ℕ) (pre : State)
+def afterMachineOp (gasCost : Nat) (pre : State)
     (op : MachineState → UInt256 → UInt256 → MachineState) (μ₀ μ₁ : UInt256)
     (rest : Stack UInt256) : State :=
   State.replaceStackAndIncrPC
@@ -278,14 +47,14 @@ def afterMachineOp (gasCost : ℕ) (pre : State)
 
 /-- The post-state of an instruction that pops two words and rewrites only the
 shared state: `SSTORE`. -/
-def afterStateOp (gasCost : ℕ) (pre : State)
+def afterStateOp (gasCost : Nat) (pre : State)
     (op : EvmYul.State .EVM → UInt256 → UInt256 → EvmYul.State .EVM) (μ₀ μ₁ : UInt256)
     (rest : Stack UInt256) : State :=
   State.replaceStackAndIncrPC
     { stepPre gasCost pre with toState := op (stepPre gasCost pre).toState μ₀ μ₁ } rest
 
 /-- The post-state of `LOGₙ`, which pops the memory range plus `n` topics. -/
-def afterLogOp (gasCost : ℕ) (pre : State) (t : Array UInt256) (μ₀ μ₁ : UInt256)
+def afterLogOp (gasCost : Nat) (pre : State) (t : Array UInt256) (μ₀ μ₁ : UInt256)
     (rest : Stack UInt256) : State :=
   State.replaceStackAndIncrPC
     { stepPre gasCost pre with
@@ -298,78 +67,80 @@ hypothesis form is the one a caller wants, but it is *derived*: the underlying
 `rfl` needs the stack as a literal, which `hstack` supplies by rewriting `pre`
 into `{ pre with stack := … }` first. -/
 
-theorem step_MSTORE {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_MSTORE {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.MSTORE, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.mstore μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_MSTORE8 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_MSTORE8 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.MSTORE8, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.mstore8 μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_RETURN {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_RETURN {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.RETURN, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.evmReturn μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_REVERT {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_REVERT {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.REVERT, arg)) pre
       = .ok (afterMachineOp gasCost pre MachineState.evmRevert μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_SSTORE {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_SSTORE {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.SSTORE, arg)) pre
       = .ok (afterStateOp gasCost pre EvmYul.State.sstore μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG0 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG0 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG0, arg)) pre
       = .ok (afterLogOp gasCost pre #[] μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG1 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG1 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ : UInt256} {rest : Stack UInt256} (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG1, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂] μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG2 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG2 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ μ₃ : UInt256} {rest : Stack UInt256}
     (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: μ₃ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG2, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂, μ₃] μ₀ μ₁ rest) := by
-  conv_lhs => rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: rest } by rw [← hstack]]
+  conv => lhs; rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG3 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG3 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ μ₃ μ₄ : UInt256} {rest : Stack UInt256}
     (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG3, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂, μ₃, μ₄] μ₀ μ₁ rest) := by
-  conv_lhs =>
+  conv =>
+    lhs
     rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: rest } by rw [← hstack]]
   rfl
 
-theorem step_LOG4 {fuel gasCost : ℕ} {arg : Option (UInt256 × Nat)} {pre : State}
+theorem step_LOG4 {fuel gasCost : Nat} {arg : Option (UInt256 × Nat)} {pre : State}
     {μ₀ μ₁ μ₂ μ₃ μ₄ μ₅ : UInt256} {rest : Stack UInt256}
     (hstack : pre.stack = μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: μ₅ :: rest) :
     EvmYul.EVM.step (fuel + 1) gasCost (some (.LOG4, arg)) pre
       = .ok (afterLogOp gasCost pre #[μ₂, μ₃, μ₄, μ₅] μ₀ μ₁ rest) := by
-  conv_lhs =>
+  conv =>
+    lhs
     rw [show pre = { pre with stack := μ₀ :: μ₁ :: μ₂ :: μ₃ :: μ₄ :: μ₅ :: rest } by rw [← hstack]]
   rfl
 
@@ -381,7 +152,7 @@ let a correspondence proof skip such an instruction on the state side. -/
 
 section MachineOpFrame
 
-variable {gasCost : ℕ} {pre : State} {op : MachineState → UInt256 → UInt256 → MachineState}
+variable {gasCost : Nat} {pre : State} {op : MachineState → UInt256 → UInt256 → MachineState}
   {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 /-- **Unrelated accounts.** No machine-state instruction touches any account. -/
@@ -419,7 +190,7 @@ a halt. -/
 
 section MemoryFrame
 
-variable {gasCost : ℕ} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
+variable {gasCost : Nat} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 @[simp] theorem afterMachineOp_mstore_memory :
     (afterMachineOp gasCost pre MachineState.mstore μ₀ μ₁ rest).memory
@@ -454,7 +225,7 @@ They differ only in how `X` reads that slice back out, which is the next section
 
 section ReturnFrame
 
-variable {gasCost : ℕ} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
+variable {gasCost : Nat} {pre : State} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 /-- `RETURN` publishes exactly the requested memory slice. -/
 @[simp] theorem afterMachineOp_evmReturn_H_return :
@@ -487,7 +258,7 @@ published halting data are all untouched. -/
 
 section StateOpFrame
 
-variable {gasCost : ℕ} {pre : State}
+variable {gasCost : Nat} {pre : State}
   {op : EvmYul.State .EVM → UInt256 → UInt256 → EvmYul.State .EVM}
   {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
@@ -550,7 +321,7 @@ account does. -/
 
 section LogFrame
 
-variable {gasCost : ℕ} {pre : State} {t : Array UInt256} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
+variable {gasCost : Nat} {pre : State} {t : Array UInt256} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
 
 /-- **Logs.** `LOGₙ` appends exactly one entry, and it is this one. -/
 @[simp] theorem afterLogOp_logSeries :
@@ -622,7 +393,7 @@ The step equations and `H` above compose with the decomposition theorems of
 pre-state's memory rather than an existential. -/
 
 /-- A `RETURN` that `Z` accepts ends `X` with the memory slice it names. -/
-theorem X_RETURN {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem X_RETURN {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.RETURN, arg))
     (hZ : Z validJumps .RETURN pre = .ok (mid, gasCost))
@@ -634,7 +405,7 @@ theorem X_RETURN {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : St
 
 /-- A `REVERT` that `Z` accepts ends `X` with the same slice, reported as a
 revert carrying the gas left after the instruction was paid for. -/
-theorem X_REVERT {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem X_REVERT {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.REVERT, arg))
     (hZ : Z validJumps .REVERT pre = .ok (mid, gasCost))
@@ -647,7 +418,7 @@ theorem X_REVERT {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : St
 
 /-- `SSTORE`, `MSTORE`, `MSTORE8` and `LOGₙ` do not halt, so each is one
 non-halting iteration of `X` and the run continues at one less fuel. -/
-theorem xStepAt_SSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_SSTORE {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.SSTORE, arg))
     (hZ : Z validJumps .SSTORE pre = .ok (mid, gasCost))
@@ -659,7 +430,7 @@ theorem xStepAt_SSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mi
   · rw [hdec]; exact step_SSTORE hstack
   · rw [hdec]; simp
 
-theorem xStepAt_MSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_MSTORE {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.MSTORE, arg))
     (hZ : Z validJumps .MSTORE pre = .ok (mid, gasCost))
@@ -671,7 +442,7 @@ theorem xStepAt_MSTORE {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mi
   · rw [hdec]; exact step_MSTORE hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG0 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG0 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG0, arg))
     (hZ : Z validJumps .LOG0 pre = .ok (mid, gasCost))
@@ -682,7 +453,7 @@ theorem xStepAt_LOG0 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG0 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_MSTORE8 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_MSTORE8 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.MSTORE8, arg))
     (hZ : Z validJumps .MSTORE8 pre = .ok (mid, gasCost))
@@ -694,7 +465,7 @@ theorem xStepAt_MSTORE8 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre m
   · rw [hdec]; exact step_MSTORE8 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG1 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG1 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG1, arg))
     (hZ : Z validJumps .LOG1 pre = .ok (mid, gasCost))
@@ -705,7 +476,7 @@ theorem xStepAt_LOG1 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG1 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG2 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG2 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ μ₃ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG2, arg))
     (hZ : Z validJumps .LOG2 pre = .ok (mid, gasCost))
@@ -716,7 +487,7 @@ theorem xStepAt_LOG2 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG2 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG3 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG3 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ μ₃ μ₄ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG3, arg))
     (hZ : Z validJumps .LOG3 pre = .ok (mid, gasCost))
@@ -728,7 +499,7 @@ theorem xStepAt_LOG3 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid 
   · rw [hdec]; exact step_LOG3 hstack
   · rw [hdec]; simp
 
-theorem xStepAt_LOG4 {fuel gasCost : ℕ} {validJumps : Array UInt256} {pre mid : State}
+theorem xStepAt_LOG4 {fuel gasCost : Nat} {validJumps : Array UInt256} {pre mid : State}
     {arg : Option (UInt256 × Nat)} {μ₀ μ₁ μ₂ μ₃ μ₄ μ₅ : UInt256} {rest : Stack UInt256}
     (hdec : decodeAt pre = (.LOG4, arg))
     (hZ : Z validJumps .LOG4 pre = .ok (mid, gasCost))

@@ -15,7 +15,7 @@ open Ast
 
 /-- Erase a list of identifiers from a `VarStore`. -/
 def eraseVarStore (vars : List Identifier) (store : VarStore) : VarStore :=
-  vars.foldr Finmap.erase store
+  vars.foldr (fun v m => m.erase v) store
 
 /-- Erase block-local variables from a `Yul.State` on block exit (preserving checkpoints and
 `SharedState`). -/
@@ -36,7 +36,7 @@ def strictAssignOk (vars : List Identifier) (store : VarStore) : Bool :=
 
 mutual
 
-def primCallStrict (fuel : ℕ) (s₀ : State) (prim : Operation .Yul) (args : List Literal) :
+def primCallStrict (fuel : Nat) (s₀ : State) (prim : Operation .Yul) (args : List Literal) :
     Except Yul.Exception (State × List Literal) :=
   match fuel, s₀ with
   | 0, _ => .error .OutOfFuel
@@ -97,7 +97,7 @@ def callStrict (fuel : Nat) (args : List Literal) (yulFunctionNameOption : Optio
         let fOpt : Option FunctionDefinition :=
           match yulFunctionNameOption with
           | .none => .some (FunctionDefinition.Def [] [] [code.dispatcher])
-          | .some yulFunctionName => code.functions.lookup yulFunctionName
+          | .some yulFunctionName => code.functions.get? yulFunctionName
         match fOpt with
         | .none => .error (.MissingContractFunction (yulFunctionNameOption.getD ".none"))
         | .some f =>
@@ -126,7 +126,7 @@ def callDispatcherStrict (fuel : Nat) (codeOverride : Option YulContract) (s : S
       .ok (s₃, List.map s₂.lookup! f.rets)
 termination_by 2 * fuel
 
-def evalPrimCallStrict (fuel : ℕ) (prim : PrimOp)
+def evalPrimCallStrict (fuel : Nat) (prim : PrimOp)
     (res : Except Yul.Exception (State × List Literal)) : Except Yul.Exception (State × Literal) :=
   match res with
   | .ok (s, args) => head' (primCallStrict fuel s prim args)
@@ -143,7 +143,7 @@ def evalCallStrict (fuel : Nat) (f : YulFunctionName) (codeOverride : Option Yul
   | .error e => .error e
 termination_by 2 * fuel
 
-def execPrimCallStrict (fuel : ℕ) (prim : PrimOp) (vars : List Identifier)
+def execPrimCallStrict (fuel : Nat) (prim : PrimOp) (vars : List Identifier)
     (res : Except Yul.Exception (State × List Literal)) : Except Yul.Exception State :=
   match res with
   | .ok (s, args) => multifill' vars (primCallStrict fuel s prim args)
@@ -384,7 +384,7 @@ def StateCodeWellScoped : State → Prop
 
 /-- `st₁` and `st₂` agree on every variable in `sc`, and `st₂` has exact domain `sc`. -/
 def VarStoreAgreesOn (sc : Scope) (st₁ st₂ : VarStore) : Prop :=
-  (∀ x, x ∈ sc → st₁.lookup x = st₂.lookup x) ∧
+  (∀ x, x ∈ sc → st₁.get? x = st₂.get? x) ∧
   (∀ x, x ∈ st₂ ↔ x ∈ sc)
 
 /-- `s₁` (fast interpreter) and `s₂` (strict interpreter) share constructor and `SharedState`,
@@ -477,28 +477,58 @@ private theorem initcall_eq_ok (params rets : List Identifier) (args : List Lite
   rw [hdef, zeroFill_eq_ok, multifill_eq_ok]
   rfl
 
+private theorem varStore_mem_iff {st : VarStore} {x : Identifier} :
+    x ∈ st ↔ ∃ v, st.get? x = some v := by
+  rw [Std.TreeMap.mem_iff_isSome_getElem?, Option.isSome_iff_exists, Std.TreeMap.get?_eq_getElem?]
+
+private theorem varStore_get?_insert_self (st : VarStore) (v : Identifier) (val : Literal) :
+    (st.insert v val).get? v = some val :=
+  Std.TreeMap.get?_eq_getElem?.trans Std.TreeMap.getElem?_insert_self
+
+private theorem varStore_get?_insert_ne (st : VarStore) {v x : Identifier} {val : Literal}
+    (hne : x ≠ v) :
+    (st.insert v val).get? x = st.get? x := by
+  rw [Std.TreeMap.get?_eq_getElem?, Std.TreeMap.get?_eq_getElem?, Std.TreeMap.getElem?_insert]
+  have hc : compare v x ≠ .eq := fun heq => hne (Std.LawfulEqCmp.compare_eq_iff_eq.mp heq).symm
+  simp [hc]
+
+private theorem varStore_get?_erase_ne (st : VarStore) {v x : Identifier} (hne : x ≠ v) :
+    (st.erase v).get? x = st.get? x := by
+  rw [Std.TreeMap.get?_eq_getElem?, Std.TreeMap.get?_eq_getElem?, Std.TreeMap.getElem?_erase]
+  have hc : compare v x ≠ .eq := fun heq => hne (Std.LawfulEqCmp.compare_eq_iff_eq.mp heq).symm
+  simp [hc]
+
+private theorem varStore_mem_insert (st : VarStore) (v x : Identifier) (val : Literal) :
+    x ∈ st.insert v val ↔ x = v ∨ x ∈ st := by
+  rw [Std.TreeMap.mem_insert, Std.LawfulEqCmp.compare_eq_iff_eq, eq_comm]
+
+private theorem varStore_mem_erase (st : VarStore) (v x : Identifier) :
+    x ∈ st.erase v ↔ x ≠ v ∧ x ∈ st := by
+  simp only [Std.TreeMap.mem_erase, ne_eq, Std.LawfulEqCmp.compare_eq_iff_eq]
+  exact ⟨fun ⟨h1, h2⟩ => ⟨Ne.symm h1, h2⟩, fun ⟨h1, h2⟩ => ⟨Ne.symm h1, h2⟩⟩
+
 theorem mem_eraseVarStore (vars : List Identifier) (store : VarStore) (x : Identifier) :
     x ∈ eraseVarStore vars store ↔ x ∉ vars ∧ x ∈ store := by
   induction vars with
   | nil => simp [eraseVarStore]
   | cons v vs ih =>
-    simp only [eraseVarStore, List.foldr_cons, Finmap.mem_erase, List.mem_cons, not_or] at ih ⊢
+    simp only [eraseVarStore, List.foldr_cons, varStore_mem_erase, List.mem_cons, not_or] at ih ⊢
     rw [ih, ← and_assoc]
 
 theorem lookup_eraseVarStore_of_not_mem (vars : List Identifier) (store : VarStore)
     {x : Identifier} (hx : x ∉ vars) :
-    (eraseVarStore vars store).lookup x = store.lookup x := by
+    (eraseVarStore vars store).get? x = store.get? x := by
   induction vars with
   | nil => rfl
   | cons v vs ih =>
     simp only [List.mem_cons, not_or] at hx
     simp only [eraseVarStore, List.foldr_cons]
-    rw [Finmap.lookup_erase_ne hx.1]
+    rw [varStore_get?_erase_ne _ hx.1]
     exact ih hx.2
 
 theorem VarStoreAgreesOn.empty : VarStoreAgreesOn [] ∅ ∅ := by
   refine ⟨fun _ hx => False.elim (List.not_mem_nil hx), fun x => ?_⟩
-  simp [Finmap.notMem_empty]
+  simp [Std.TreeMap.not_mem_emptyc]
 
 theorem VarStoreAgreesOn.insert_cons {sc : Scope} {st₁ st₂ : VarStore}
     (h : VarStoreAgreesOn sc st₁ st₂) (v : Identifier) (val : Literal) :
@@ -506,14 +536,14 @@ theorem VarStoreAgreesOn.insert_cons {sc : Scope} {st₁ st₂ : VarStore}
   refine ⟨fun x hx => ?_, fun x => ?_⟩
   · by_cases hEq : x = v
     · subst hEq
-      simp [Finmap.lookup_insert]
-    · rw [Finmap.lookup_insert_of_ne st₁ hEq, Finmap.lookup_insert_of_ne st₂ hEq]
+      rw [varStore_get?_insert_self, varStore_get?_insert_self]
+    · rw [varStore_get?_insert_ne st₁ hEq, varStore_get?_insert_ne st₂ hEq]
       have hx' : x ∈ sc := by
         rcases List.mem_cons.mp hx with rfl | hx'
         · exact absurd rfl hEq
         · exact hx'
       exact h.1 x hx'
-  · simp only [Finmap.mem_insert, List.mem_cons, h.2]
+  · simp only [varStore_mem_insert, List.mem_cons, h.2]
 
 theorem VarStoreAgreesOn.insert_mem {sc : Scope} {st₁ st₂ : VarStore}
     (h : VarStoreAgreesOn sc st₁ st₂) {v : Identifier} (hv : v ∈ sc) (val : Literal) :
@@ -521,10 +551,10 @@ theorem VarStoreAgreesOn.insert_mem {sc : Scope} {st₁ st₂ : VarStore}
   refine ⟨fun x hx => ?_, fun x => ?_⟩
   · by_cases hEq : x = v
     · subst hEq
-      simp [Finmap.lookup_insert]
-    · rw [Finmap.lookup_insert_of_ne st₁ hEq, Finmap.lookup_insert_of_ne st₂ hEq]
+      rw [varStore_get?_insert_self, varStore_get?_insert_self]
+    · rw [varStore_get?_insert_ne st₁ hEq, varStore_get?_insert_ne st₂ hEq]
       exact h.1 x hx
-  · simp only [Finmap.mem_insert, h.2]
+  · simp only [varStore_mem_insert, h.2]
     exact ⟨fun h' => h'.elim (fun heq => heq ▸ hv) id, Or.inr⟩
 
 theorem VarStoreAgreesOn.zeroFill (vars : List Identifier) {sc : Scope} {st₁ st₂ : VarStore}
@@ -648,12 +678,13 @@ private theorem storeAgreesOn_ok {sc : Scope} {sh : EvmYul.SharedState .Yul} {st
   ⟨rfl, h⟩
 
 private theorem getElem!_ok_of_lookup_some {sh : EvmYul.SharedState .Yul} {st : VarStore}
-    {id : Identifier} {v : Literal} (h : st.lookup id = some v) :
+    {id : Identifier} {v : Literal} (h : st.get? id = some v) :
     (State.Ok sh st)[id]! = v := by
-  have hmem : id ∈ st := Finmap.mem_of_lookup_eq_some h
-  simp [GetElem?.getElem!, decidableGetElem?,
-    Yul.State.instGetElemIdentifierLiteralMemVarStoreStore,
-    Yul.State.lookup!, Yul.State.lookup?, Yul.State.store, hmem, h]
+  have hmem : id ∈ st := varStore_mem_iff.mpr ⟨v, h⟩
+  simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte]
+  show (st.get? id).getD ⟨0⟩ = v
+  rw [h]
+  rfl
 
 private theorem selectSwitchCase_mem {v : Literal} {cases' : List (Literal × List Stmt)}
     {branch : List Stmt} (h : selectSwitchCase v cases' = some branch) :
@@ -1435,7 +1466,7 @@ private theorem strictAssignOk_of_varStoreAgrees {sc : Scope} {vars : List Ident
 --  MAIN STRONG-INDUCTION EQUIVALENCE PROOF
 -- ============================================================================
 
-private structure FuelEquiv (fuel : ℕ) : Prop where
+private structure FuelEquiv (fuel : Nat) : Prop where
   primCall : ∀ {sc : Scope} {s₁ s₂ : State} {prim : Operation .Yul} {args : List Literal},
     StoreAgreesOn sc s₁ s₂ → IsOk s₁ → StateAccountsWellScoped s₁ →
     ValResAgreesOn sc (Yul.primCall fuel s₁ prim args) (primCallStrict fuel s₂ prim args)
@@ -1470,7 +1501,7 @@ private structure FuelEquiv (fuel : ℕ) : Prop where
     StmtResAgreesOn sc (Yul.loop fuel cond post body codeOverride s₁)
       (loopStrict fuel cond post body codeOverride s₂)
 
-private theorem primCall_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem primCall_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {s₁ s₂ : State} {prim : Operation .Yul} {args : List Literal}
     (hAg : StoreAgreesOn sc s₁ s₂) (hOk : IsOk s₁) (hAcc : StateAccountsWellScoped s₁) :
     ValResAgreesOn sc (Yul.primCall fuel s₁ prim args) (primCallStrict fuel s₂ prim args) := by
@@ -1570,7 +1601,7 @@ private theorem primCall_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
                 obtain ⟨rfl, rfl, rfl, rfl, hσ'⟩ := hStep
                 exact ⟨⟨rfl, hvAg⟩, trivial, hσ', rfl⟩
 
-private theorem eval_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem eval_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {e : Expr} {codeOverride : Option YulContract} {s₁ s₂ : State}
     (he : exprScoped sc e = true) (hOv : CodeOverrideWellScoped codeOverride)
     (hAg : StoreAgreesOn sc s₁ s₂) (hOk : IsOk s₁) (hAcc : StateAccountsWellScoped s₁) :
@@ -1594,8 +1625,8 @@ private theorem eval_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
         | Ok sh₂ st₂ =>
           obtain ⟨rfl, hvAg⟩ := hAg
           have hmem₂ : id ∈ st₂ := (hvAg.2 id).mpr he
-          obtain ⟨v, hv₂⟩ := Finmap.mem_iff.mp hmem₂
-          have hv₁ : st₁.lookup id = some v := (hvAg.1 id he).trans hv₂
+          obtain ⟨v, hv₂⟩ := varStore_mem_iff.mp hmem₂
+          have hv₁ : st₁.get? id = some v := (hvAg.1 id he).trans hv₂
           have hge : (State.Ok sh st₁)[id]! = v := getElem!_ok_of_lookup_some hv₁
           simp only [State.lookup?, hv₂, hge]
           exact ⟨⟨rfl, hvAg⟩, trivial, hAcc, rfl⟩
@@ -1646,7 +1677,7 @@ private theorem eval_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
             | succ fuel'' =>
               exact head'_rel ((ih fuel'' (by omega)).call hOv hAg' hOk' hAcc')
 
-private theorem evalArgs_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem evalArgs_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {args : List Expr} {codeOverride : Option YulContract} {s₁ s₂ : State}
     (hargs : argsScoped sc args = true) (hOv : CodeOverrideWellScoped codeOverride)
     (hAg : StoreAgreesOn sc s₁ s₂) (hOk : IsOk s₁) (hAcc : StateAccountsWellScoped s₁) :
@@ -1714,7 +1745,7 @@ private theorem finishCallReturn {sc scBody : Scope} {sh : EvmYul.SharedState .Y
         | exact False.elim hBody
     | _ => exact False.elim hBody
 
-private theorem call_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem call_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {args : List Literal} {fn : Option YulFunctionName}
     {codeOverride : Option YulContract} {s₁ s₂ : State}
     (hOv : CodeOverrideWellScoped codeOverride)
@@ -1786,7 +1817,7 @@ private theorem call_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
               rfl
           | some fnName =>
             dsimp only
-            cases hFn : (codeOverride.getD yulContract.code).functions.lookup fnName with
+            cases hFn : (codeOverride.getD yulContract.code).functions.get? fnName with
             | none => rfl
             | some f =>
               dsimp only
@@ -1829,7 +1860,7 @@ private theorem call_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
                 simp only [hNe, ↓reduceIte]
                 rfl
 
-private theorem callDispatcher_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem callDispatcher_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {codeOverride : Option YulContract} {s₁ s₂ : State}
     (hOv : CodeOverrideWellScoped codeOverride)
     (hAg : StoreAgreesOn sc s₁ s₂) (hOk : IsOk s₁)
@@ -1875,7 +1906,7 @@ private theorem callDispatcher_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m
             exact finishCallReturn hvAg hBodyAg hNof hAcc₂
               (fun _ hm => False.elim (List.not_mem_nil hm))
 
-private theorem exec_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem exec_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
     {codeOverride : Option YulContract} {s₁ s₂ : State}
     (hChk : checkStmt sc ctx st = some sc') (hOv : CodeOverrideWellScoped codeOverride)
@@ -2041,8 +2072,8 @@ private theorem exec_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
               | Var id =>
                 simp only [exprScoped, decide_eq_true_eq] at he
                 have hmem₂ : id ∈ st₂ := (hvAg.2 id).mpr he
-                obtain ⟨v, hv₂⟩ := Finmap.mem_iff.mp hmem₂
-                have hv₁ : st₁.lookup id = some v := (hvAg.1 id he).trans hv₂
+                obtain ⟨v, hv₂⟩ := varStore_mem_iff.mp hmem₂
+                have hv₁ : st₁.get? id = some v := (hvAg.1 id he).trans hv₂
                 have hge : (State.Ok sh st₁)[id]! = v := getElem!_ok_of_lookup_some hv₁
                 simp only [State.lookup?, hv₂, hge]
                 rcases vars with _ | ⟨x, _ | _⟩
@@ -2116,8 +2147,8 @@ private theorem exec_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
             | Var id =>
               simp only [exprScoped, decide_eq_true_eq] at he
               have hmem₂ : id ∈ st₂ := (hvAg.2 id).mpr he
-              obtain ⟨v, hv₂⟩ := Finmap.mem_iff.mp hmem₂
-              have hv₁ : st₁.lookup id = some v := (hvAg.1 id he).trans hv₂
+              obtain ⟨v, hv₂⟩ := varStore_mem_iff.mp hmem₂
+              have hv₁ : st₁.get? id = some v := (hvAg.1 id he).trans hv₂
               have hge : (State.Ok sh st₁)[id]! = v := getElem!_ok_of_lookup_some hv₁
               simp only [State.lookup?, hv₂, hge]
               rcases vars with _ | ⟨x, _ | _⟩
@@ -2290,7 +2321,7 @@ private theorem exec_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
           subst hScEq
           exact ⟨⟨rfl, hvAg⟩, trivial, hAcc⟩
 
-private theorem loop_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
+private theorem loop_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {ctx : ScopeCtx} {cond : Expr} {post body : List Stmt}
     {codeOverride : Option YulContract} {s₁ s₂ : State}
     (hChk : checkStmt sc ctx (.For cond post body) = some sc)
@@ -2460,7 +2491,7 @@ private theorem loop_step {fuel : ℕ} (ih : ∀ m < fuel, FuelEquiv m)
                               | _ => exact False.elim hAg₂
           · cases hChkParts
 
-private theorem fuelEquiv_all (fuel : ℕ) : FuelEquiv fuel := by
+private theorem fuelEquiv_all (fuel : Nat) : FuelEquiv fuel := by
   induction fuel using Nat.strongRecOn with
   | ind fuel ih =>
     exact
@@ -2478,7 +2509,7 @@ private theorem fuelEquiv_all (fuel : ℕ) : FuelEquiv fuel := by
 
 /-- For any well-scoped statement `st` and well-scoped contracts, `Yul.exec` and `execStrict`
 produce agreeing outcomes (matching errors or `.ok` states satisfying `StoreAgreesOn sc'`). -/
-theorem exec_equiv_execStrict {fuel : ℕ} {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
+theorem exec_equiv_execStrict {fuel : Nat} {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
     {codeOverride : Option YulContract} {s₁ s₂ : State}
     (hChk : checkStmt sc ctx st = some sc')
     (hOv : CodeOverrideWellScoped codeOverride)
@@ -2491,7 +2522,7 @@ theorem exec_equiv_execStrict {fuel : ℕ} {sc sc' : Scope} {ctx : ScopeCtx} {st
   (fuelEquiv_all fuel).exec hChk hOv hAg hNof hOkOrEq hAcc
 
 /-- Specialized form of `exec_equiv_execStrict` for `.Ok` entry states. -/
-theorem exec_equiv_execStrict_ok {fuel : ℕ} {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
+theorem exec_equiv_execStrict_ok {fuel : Nat} {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
     {codeOverride : Option YulContract} {sh : EvmYul.SharedState .Yul} {st₁ st₂ : VarStore}
     (hChk : checkStmt sc ctx st = some sc')
     (hOv : CodeOverrideWellScoped codeOverride)
@@ -2503,7 +2534,7 @@ theorem exec_equiv_execStrict_ok {fuel : ℕ} {sc sc' : Scope} {ctx : ScopeCtx} 
 
 /-- Function calls in well-scoped contracts produce identical return values, identical
 `SharedState`, and agreeing caller stores under `Yul.call` and `callStrict`. -/
-theorem call_equiv_callStrict {fuel : ℕ} {sc : Scope} {args : List Literal}
+theorem call_equiv_callStrict {fuel : Nat} {sc : Scope} {args : List Literal}
     {fn : Option YulFunctionName} {codeOverride : Option YulContract}
     {sh : EvmYul.SharedState .Yul} {st₁ st₂ : VarStore}
     (hOv : CodeOverrideWellScoped codeOverride)
@@ -2515,7 +2546,7 @@ theorem call_equiv_callStrict {fuel : ℕ} {sc : Scope} {args : List Literal}
 
 /-- `execTopLevel` and `execTopLevelStrict` produce identical `SharedState` on any well-scoped
 statement over well-scoped contracts. -/
-theorem execTopLevel_sharedState_eq {fuel : ℕ} {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
+theorem execTopLevel_sharedState_eq {fuel : Nat} {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
     {sh : EvmYul.SharedState .Yul} {st₁ st₂ : VarStore}
     (hChk : checkStmt sc ctx st = some sc')
     (hAg : VarStoreAgreesOn sc st₁ st₂)

@@ -1,5 +1,3 @@
-import Mathlib.Data.Finmap
-
 import EvmYul.Wheels
 import EvmYul.Yul.Wheels
 import EvmYul.SharedState

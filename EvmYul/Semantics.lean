@@ -165,14 +165,14 @@ def dispatchLog4 (τ : OperationType) : Transformer τ :=
     | .EVM => EVM.log4Op
     | .Yul => Yul.log4Op
 
-def dup (n : ℕ) : Transformer .EVM :=
+def dup (n : Nat) : Transformer .EVM :=
   λ s ↦
   if n = 0 then .error .StackUnderflow
   else match s.stack[n - 1]? with
     | some v => .ok <| s.replaceStackAndIncrPC (v :: s.stack)
     | none => .error .StackUnderflow
 
-def swap (n : ℕ) : Transformer .EVM :=
+def swap (n : Nat) : Transformer .EVM :=
   λ s ↦
   let top := s.stack.take (n + 1)
   let bottom := s.stack.drop (n + 1)

@@ -1,5 +1,4 @@
 import EvmYul.EVM.Gas
-import EvmYul.EVM.PragueOsakaSpecs
 import EvmYul.State.Transaction
 
 namespace EvmYul
@@ -21,7 +20,7 @@ def isSupportedConformNetwork (net : String) : Bool :=
 
 /-- Resolve timestamp-based transition schedules (`ShanghaiToCancunAtTime15k`,
     `CancunToPragueAtTime15k`, `PragueToOsakaAtTime15k`). Returns `none` for static schedules. -/
-def transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork :=
+def transitionFork? (net : String) (timestamp : Nat) : Option EVM.Fork :=
   if net == "ShanghaiToCancunAtTime15k" then
     some (if timestamp ≥ 15000 then .Cancun else .Shanghai)
   else if net == "CancunToPragueAtTime15k" then
@@ -32,7 +31,7 @@ def transitionFork? (net : String) (timestamp : ℕ) : Option EVM.Fork :=
     none
 
 /-- Resolve the active fork for a block at `timestamp` under EEST network schedule `net`. -/
-def forkForBlock (net : String) (timestamp : ℕ) : Option EVM.Fork :=
+def forkForBlock (net : String) (timestamp : Nat) : Option EVM.Fork :=
   match transitionFork? net timestamp with
   | some fork => some fork
   | none => ofNetworkString net
@@ -112,12 +111,6 @@ theorem netGasUsedAfterRefund_mul_five (gasUsed refundCounter : Nat) :
 theorem effectiveGasRefund_at_cap (gasUsed : Nat) :
     effectiveGasRefund gasUsed (gasUsed / 5) = gasUsed / 5 := by
   simp [effectiveGasRefund]
-
-theorem prague_intrinsicGas_ge_cancun (tx : Transaction) :
-    EVM.intrinsicGas tx .Cancun ≤ EVM.intrinsicGas tx .Prague := by
-  unfold EVM.intrinsicGas
-  dsimp only [EVM.Fork.hasEIP7623]
-  exact Nat.le_max_left _ _
 
 end Conform
 end EvmYul

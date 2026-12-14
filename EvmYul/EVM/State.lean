@@ -16,7 +16,7 @@ The EVM `State` (extends EvmYul.SharedState).
 structure State extends EvmYul.SharedState .EVM where
   pc    : UInt256
   stack : Stack UInt256
-  execLength : ℕ
+  execLength : Nat
   deriving Inhabited
 
 inductive ExecutionResult (S : Type) where

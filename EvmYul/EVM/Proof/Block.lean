@@ -164,7 +164,7 @@ theorem elim_guard_not {α ε : Type} {c : Prop} [Decidable c] {e : ε}
 /-- **The frame theorem for `Z`.** An accepted instruction is charged for memory
 expansion and nothing else moves. -/
 theorem Z_ok_state {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) : mid = zMid pre w := by
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) : mid = zMid pre w := by
   simp only [Z, X_Z] at h
   repeat replace h := elim_guard h
   exact (congrArg Prod.fst (Except.ok.inj h)).symm
@@ -173,38 +173,38 @@ theorem Z_ok_state {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : 
 has all its arguments. This is what lets a step lemma destructure the stack
 without the caller having to supply its depth. -/
 theorem Z_ok_stack_length {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     (δ w).getD 0 ≤ pre.stack.length := by
   simp only [Z, X_Z] at h
   replace h := elim_guard h
   exact Nat.le_of_not_lt (elim_guard_not h)
 
 @[simp] theorem Z_ok_toState {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.toState = pre.toState := by rw [Z_ok_state h]; rfl
 
 theorem Z_ok_stack {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.stack = pre.stack := by rw [Z_ok_state h]; rfl
 
 theorem Z_ok_memory {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.memory = pre.memory := by rw [Z_ok_state h]; rfl
 
 theorem Z_ok_executionEnv {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.executionEnv = pre.executionEnv := by rw [Z_ok_state h]; rfl
 
 theorem Z_ok_substate {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.substate = pre.substate := by rw [Z_ok_state h]; rfl
 
 theorem Z_ok_accountMap {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.accountMap = pre.accountMap := by rw [Z_ok_state h]; rfl
 
 theorem Z_ok_pc {validJumps : Array UInt256} {w : Operation .EVM} {pre mid : State}
-    {gasCost : ℕ} (h : Z validJumps w pre = .ok (mid, gasCost)) :
+    {gasCost : Nat} (h : Z validJumps w pre = .ok (mid, gasCost)) :
     mid.pc = pre.pc := by rw [Z_ok_state h]; rfl
 
 @[simp] theorem zMid_stack (pre : State) (w : Operation .EVM) : (zMid pre w).stack = pre.stack := rfl
@@ -229,7 +229,7 @@ pinned, with `Z`'s output already eliminated by `Z_ok_state`. -/
 /-- `step` has no fuel-free case, so a step that succeeded had fuel to spend.
 This is what lets an inversion use `fuel + 1` step equations at a fuel that is
 only a variable. -/
-theorem StepOk.fuel_pos {fuel gasCost : ℕ} {instr : Instruction} {pre post : State}
+theorem StepOk.fuel_pos {fuel gasCost : Nat} {instr : Instruction} {pre post : State}
     (h : StepOk fuel gasCost instr pre post) : ∃ f, fuel = f + 1 := by
   cases fuel with
   | zero =>
@@ -237,14 +237,14 @@ theorem StepOk.fuel_pos {fuel gasCost : ℕ} {instr : Instruction} {pre post : S
       simp at h'
   | succ f => exact ⟨f, rfl⟩
 
-theorem XStepAt.fuel_pos {validJumps : Array UInt256} {fuel gasCost : ℕ} {pre post : State}
+theorem XStepAt.fuel_pos {validJumps : Array UInt256} {fuel gasCost : Nat} {pre post : State}
     (h : XStepAt validJumps fuel gasCost pre post) : ∃ f, fuel = f + 1 := by
   obtain ⟨_, -, hstep, -⟩ := h
   exact StepOk.fuel_pos hstep
 
 /-- **Step inversion.** `Z`'s output is always `zMid`, so knowing what `step`
 does to `zMid` is knowing where the step landed. -/
-theorem XStepAt.post_eq_of_step {validJumps : Array UInt256} {fuel gasCost : ℕ}
+theorem XStepAt.post_eq_of_step {validJumps : Array UInt256} {fuel gasCost : Nat}
     {pre post target : State} (h : XStepAt validJumps fuel gasCost pre post)
     (hstep : EvmYul.EVM.step fuel gasCost (some (decodeAt pre)) (zMid pre (decodeAt pre).1)
       = .ok target) : post = target := by
@@ -255,7 +255,7 @@ theorem XStepAt.post_eq_of_step {validJumps : Array UInt256} {fuel gasCost : ℕ
   exact Except.ok.inj (hs'.symm.trans hstep)
 
 /-- A step never runs a halting instruction: `X` would have stopped instead. -/
-theorem XStepAt.not_halting {validJumps : Array UInt256} {fuel gasCost : ℕ} {pre post : State}
+theorem XStepAt.not_halting {validJumps : Array UInt256} {fuel gasCost : Nat} {pre post : State}
     (h : XStepAt validJumps fuel gasCost pre post) : Halting (decodeAt pre).1 = false := by
   obtain ⟨_, -, -, hH⟩ := h
   exact H_eq_none_iff.mp hH
@@ -279,11 +279,11 @@ carries over through `RunUntil.toXRuns`. -/
 /-- `X` runs from `pre` to `post`, taking only instructions that neither halt nor
 satisfy `stop`, and ending as soon as one does — or when the fuel runs out. -/
 inductive RunUntil (stop : Operation .EVM → Bool) (validJumps : Array UInt256) :
-    ℕ → State → List Labelled → ℕ → State → Prop
-  | stop {fuel : ℕ} {state : State} (h : stopOrHalting stop (decodeAt state).1 = true) :
+    Nat → State → List Labelled → Nat → State → Prop
+  | stop {fuel : Nat} {state : State} (h : stopOrHalting stop (decodeAt state).1 = true) :
       RunUntil stop validJumps fuel state [] fuel state
   | out_of_fuel (state : State) : RunUntil stop validJumps 0 state [] 0 state
-  | step {fuel gasCost rem : ℕ} {pre mid post : State} {trace : List Labelled}
+  | step {fuel gasCost rem : Nat} {pre mid post : State} {trace : List Labelled}
       (hgo : stopOrHalting stop (decodeAt pre).1 = false)
       (hstep : XStepAt validJumps fuel gasCost pre mid)
       (tail : RunUntil stop validJumps fuel mid trace rem post) :
@@ -292,7 +292,7 @@ inductive RunUntil (stop : Operation .EVM → Bool) (validJumps : Array UInt256)
 /-- A `RunUntil` is an `XRuns`: it is the same chain of steps, with a reason for
 stopping attached. Everything `XRuns` proves therefore applies. -/
 theorem RunUntil.toXRuns {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) :
     XRuns validJumps fuel pre trace rem post := by
   induction h with
@@ -303,19 +303,19 @@ theorem RunUntil.toXRuns {stop : Operation .EVM → Bool} {validJumps : Array UI
 /-- **The composition theorem.** A block may be replaced by its endpoints: `X`
 from the entry state is `X` from the exit state at the fuel the block left. -/
 theorem RunUntil.X_eq {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) :
     X fuel validJumps pre = X rem validJumps post :=
   h.toXRuns.X_eq
 
 /-- `X` spends one unit of fuel per instruction of the block. -/
 theorem RunUntil.length {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) : trace.length + rem = fuel :=
   h.toXRuns.length
 
 theorem RunUntil.rem_le {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) : rem ≤ fuel :=
   h.toXRuns.rem_le
 
@@ -323,7 +323,7 @@ theorem RunUntil.rem_le {stop : Operation .EVM → Bool} {validJumps : Array UIn
 decodes to an instruction the caller asked to stop at. This is the fact that
 makes `RunUntil` more than a prefix of a run. -/
 theorem RunUntil.stopped {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) :
     rem = 0 ∨ stopOrHalting stop (decodeAt post).1 = true := by
   induction h with
@@ -333,14 +333,14 @@ theorem RunUntil.stopped {stop : Operation .EVM → Bool} {validJumps : Array UI
 
 /-- A block that ended with fuel to spare ended at a stop instruction. -/
 theorem RunUntil.stop_of_rem_pos {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) (hrem : rem ≠ 0) :
     stopOrHalting stop (decodeAt post).1 = true :=
   h.stopped.resolve_left hrem
 
 /-- A block that ran its fuel out leaves `X` out of fuel. -/
 theorem RunUntil.X_outOfFuel {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace 0 post) :
     X fuel validJumps pre = .error .OutOfFuel := h.toXRuns.X_outOfFuel
 
@@ -349,7 +349,7 @@ decides where it ends, and each step is a function. So `RunUntil` is a partial
 function, not merely a relation, and a proof may not silently pick a different
 exit state. -/
 theorem RunUntil.deterministic {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem₁ rem₂ : ℕ} {trace₁ trace₂ : List Labelled} {pre post₁ post₂ : State}
+    {fuel rem₁ rem₂ : Nat} {trace₁ trace₂ : List Labelled} {pre post₁ post₂ : State}
     (h₁ : RunUntil stop validJumps fuel pre trace₁ rem₁ post₁)
     (h₂ : RunUntil stop validJumps fuel pre trace₂ rem₂ post₂) :
     trace₁ = trace₂ ∧ rem₁ = rem₂ ∧ post₁ = post₂ := by
@@ -380,7 +380,7 @@ correspondence consumes: the block is gone, and only its endpoints remain. -/
 
 /-- A block that runs into a normal halt fixes `X`'s result outright. -/
 theorem RunUntil.X_success {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem gasCost : ℕ} {trace : List Labelled} {pre exit mid post : State}
+    {fuel rem gasCost : Nat} {trace : List Labelled} {pre exit mid post : State}
     {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {o : ByteArray}
     (hrun : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hdec : decodeAt exit = (w, arg))
@@ -394,7 +394,7 @@ theorem RunUntil.X_success {stop : Operation .EVM → Bool} {validJumps : Array 
 
 /-- A block that runs into a `REVERT` fixes `X`'s result outright. -/
 theorem RunUntil.X_revert {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem gasCost : ℕ} {trace : List Labelled} {pre exit mid post : State}
+    {fuel rem gasCost : Nat} {trace : List Labelled} {pre exit mid post : State}
     {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {o : ByteArray}
     (hrun : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hdec : decodeAt exit = (w, arg))
@@ -410,7 +410,7 @@ theorem RunUntil.X_revert {stop : Operation .EVM → Bool} {validJumps : Array U
 caller having to say which bytes. `Halting` is enough because `H` produces
 output at every halting opcode. -/
 theorem RunUntil.X_success_of_halting {stop : Operation .EVM → Bool}
-    {validJumps : Array UInt256} {fuel rem gasCost : ℕ} {trace : List Labelled}
+    {validJumps : Array UInt256} {fuel rem gasCost : Nat} {trace : List Labelled}
     {pre exit mid post : State} {w : Operation .EVM} {arg : Option (UInt256 × Nat)}
     (hrun : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hdec : decodeAt exit = (w, arg))
@@ -425,7 +425,7 @@ theorem RunUntil.X_success_of_halting {stop : Operation .EVM → Bool}
 /-- A block whose terminating instruction `Z` rejects makes `X` halt
 exceptionally. -/
 theorem RunUntil.X_Z_error {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre exit : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre exit : State}
     {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {e : EVM.ExecutionException}
     (hrun : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hdec : decodeAt exit = (w, arg))
@@ -437,7 +437,7 @@ theorem RunUntil.X_Z_error {stop : Operation .EVM → Bool} {validJumps : Array 
 /-- A block whose terminating instruction itself fails makes `X` propagate the
 failure. -/
 theorem RunUntil.X_step_error {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem gasCost : ℕ} {trace : List Labelled} {pre exit mid : State}
+    {fuel rem gasCost : Nat} {trace : List Labelled} {pre exit mid : State}
     {w : Operation .EVM} {arg : Option (UInt256 × Nat)} {e : EVM.ExecutionException}
     (hrun : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hdec : decodeAt exit = (w, arg))
@@ -464,7 +464,7 @@ non-halting side condition afterwards. -/
 condition fires or the fuel is spent, returning the trace, the fuel left, and
 the exit state. -/
 def xRunUntil (stop : Operation .EVM → Bool) (validJumps : Array UInt256) :
-    ℕ → State → Except EVM.ExecutionException (List Labelled × ℕ × State)
+    Nat → State → Except EVM.ExecutionException (List Labelled × Nat × State)
   | 0, state => .ok ([], 0, state)
   | fuel + 1, state =>
       if stopOrHalting stop (decodeAt state).1 then
@@ -483,7 +483,7 @@ def xRunUntil (stop : Operation .EVM → Bool) (validJumps : Array UInt256) :
 /-- **The driver is sound.** Anything `xRunUntil` computes is a `RunUntil`, so
 evaluating it on a concrete block yields a theorem about `X`. -/
 theorem xRunUntil_sound {stop : Operation .EVM → Bool} {validJumps : Array UInt256} :
-    ∀ {fuel : ℕ} {pre : State} {trace : List Labelled} {rem : ℕ} {post : State},
+    ∀ {fuel : Nat} {pre : State} {trace : List Labelled} {rem : Nat} {post : State},
       xRunUntil stop validJumps fuel pre = .ok (trace, rem, post) →
       RunUntil stop validJumps fuel pre trace rem post := by
   intro fuel
@@ -524,7 +524,7 @@ relation adds no blocks the driver would miss. With soundness this makes
 `xRunUntil` a decision procedure for `RunUntil`, and `RunUntil.deterministic` a
 corollary rather than a coincidence. -/
 theorem xRunUntil_complete {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) :
     xRunUntil stop validJumps fuel pre = .ok (trace, rem, post) := by
   induction h with
@@ -547,27 +547,27 @@ matters is that `X` gets from here to there, and how much fuel it spent.
 tactics below work in, because it has no index a tactic would have to invent. -/
 
 /-- `X` gets from `pre` to `post` without halting, spending `fuel - rem` fuel. -/
-def XReaches (validJumps : Array UInt256) (fuel : ℕ) (pre : State) (rem : ℕ) (post : State) : Prop :=
+def XReaches (validJumps : Array UInt256) (fuel : Nat) (pre : State) (rem : Nat) (post : State) : Prop :=
   ∃ trace, XRuns validJumps fuel pre trace rem post
 
-theorem XReaches.refl (validJumps : Array UInt256) (fuel : ℕ) (state : State) :
+theorem XReaches.refl (validJumps : Array UInt256) (fuel : Nat) (state : State) :
     XReaches validJumps fuel state fuel state := ⟨[], .refl _ _⟩
 
 /-- Prepend one non-halting iteration of `X`. This is the shape `x_step` refines
 against, which is why the step comes first. -/
-theorem XReaches.head {validJumps : Array UInt256} {fuel gasCost rem : ℕ} {pre mid post : State}
+theorem XReaches.head {validJumps : Array UInt256} {fuel gasCost rem : Nat} {pre mid post : State}
     (hstep : XStepAt validJumps fuel gasCost pre mid)
     (tail : XReaches validJumps fuel mid rem post) :
     XReaches validJumps (fuel + 1) pre rem post := by
   obtain ⟨trace, htail⟩ := tail
   exact ⟨_, .cons hstep htail⟩
 
-theorem XReaches.of_stepAt {validJumps : Array UInt256} {fuel gasCost : ℕ} {pre post : State}
+theorem XReaches.of_stepAt {validJumps : Array UInt256} {fuel gasCost : Nat} {pre post : State}
     (h : XStepAt validJumps fuel gasCost pre post) :
     XReaches validJumps (fuel + 1) pre fuel post :=
   .head h (.refl _ _ _)
 
-theorem XReaches.trans {validJumps : Array UInt256} {f g r : ℕ} {s₀ s₁ s₂ : State}
+theorem XReaches.trans {validJumps : Array UInt256} {f g r : Nat} {s₀ s₁ s₂ : State}
     (h₁ : XReaches validJumps f s₀ g s₁) (h₂ : XReaches validJumps g s₁ r s₂) :
     XReaches validJumps f s₀ r s₂ := by
   obtain ⟨t₁, h₁⟩ := h₁
@@ -576,26 +576,26 @@ theorem XReaches.trans {validJumps : Array UInt256} {f g r : ℕ} {s₀ s₁ s�
 
 /-- **Composition, trace-erased.** The whole point: a block may be replaced by
 its endpoints. -/
-theorem XReaches.X_eq {validJumps : Array UInt256} {fuel rem : ℕ} {pre post : State}
+theorem XReaches.X_eq {validJumps : Array UInt256} {fuel rem : Nat} {pre post : State}
     (h : XReaches validJumps fuel pre rem post) :
     X fuel validJumps pre = X rem validJumps post := by
   obtain ⟨trace, h⟩ := h
   exact h.X_eq
 
-theorem XReaches.rem_le {validJumps : Array UInt256} {fuel rem : ℕ} {pre post : State}
+theorem XReaches.rem_le {validJumps : Array UInt256} {fuel rem : Nat} {pre post : State}
     (h : XReaches validJumps fuel pre rem post) : rem ≤ fuel := by
   obtain ⟨trace, h⟩ := h
   exact h.rem_le
 
 /-- `XReaches` is a partial function too, inherited from `XStep`. -/
-theorem XReaches.deterministic_of_eq_rem {validJumps : Array UInt256} {fuel rem : ℕ}
+theorem XReaches.deterministic_of_eq_rem {validJumps : Array UInt256} {fuel rem : Nat}
     {pre post₁ post₂ : State}
     (h₁ : XReaches validJumps fuel pre rem post₁) (h₂ : XReaches validJumps fuel pre rem post₂) :
     X rem validJumps post₁ = X rem validJumps post₂ := by
   rw [← h₁.X_eq, ← h₂.X_eq]
 
 theorem RunUntil.toXReaches {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem : ℕ} {trace : List Labelled} {pre post : State}
+    {fuel rem : Nat} {trace : List Labelled} {pre post : State}
     (h : RunUntil stop validJumps fuel pre trace rem post) :
     XReaches validJumps fuel pre rem post := ⟨trace, h.toXRuns⟩
 
@@ -609,7 +609,7 @@ lets a whole path through a control-flow graph collapse to its endpoints. -/
 /-- Run a block, take the boundary instruction it stopped at, then run the next
 block: the result reaches the far end. -/
 theorem RunUntil.trans_step {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem rem' gasCost : ℕ} {trace trace' : List Labelled} {pre exit next post : State}
+    {fuel rem rem' gasCost : Nat} {trace trace' : List Labelled} {pre exit next post : State}
     (h₁ : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hcross : XStepAt validJumps rem gasCost exit next)
     (h₂ : RunUntil stop validJumps rem next trace' rem' post) :
@@ -619,7 +619,7 @@ theorem RunUntil.trans_step {stop : Operation .EVM → Bool} {validJumps : Array
 /-- The same chain, stated where it is used: `X` from the entry of the first
 block is `X` from the exit of the second. -/
 theorem RunUntil.X_eq_trans_step {stop : Operation .EVM → Bool} {validJumps : Array UInt256}
-    {fuel rem rem' gasCost : ℕ} {trace trace' : List Labelled} {pre exit next post : State}
+    {fuel rem rem' gasCost : Nat} {trace trace' : List Labelled} {pre exit next post : State}
     (h₁ : RunUntil stop validJumps fuel pre trace (rem + 1) exit)
     (hcross : XStepAt validJumps rem gasCost exit next)
     (h₂ : RunUntil stop validJumps rem next trace' rem' post) :
@@ -671,7 +671,7 @@ concrete machine state. -/
     stopOrHalting CallFamily .JUMPDEST = false := by decide
 
 /-- `XReaches` is inhabited beyond `refl`: one payable `JUMPDEST` reaches. -/
-theorem xReaches_one_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : State}
+theorem xReaches_one_JUMPDEST {validJumps : Array UInt256} {fuel : Nat} {pre : State}
     (hdec : decodeAt pre = (.JUMPDEST, none))
     (hgas : GasConstants.Gjumpdest ≤ (pre.gasAvailable - UInt256.ofNat 0).toNat)
     (hstack : pre.stack.length ≤ 1024) :
@@ -683,7 +683,7 @@ theorem xReaches_one_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : S
 /-- `RunUntil` is inhabited beyond its two stopping cases: a `JUMPDEST` that the
 state can pay for is one step of a `CallFamily` block, and the block then ends
 wherever the caller says it does. -/
-theorem runUntil_one_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : State}
+theorem runUntil_one_JUMPDEST {validJumps : Array UInt256} {fuel : Nat} {pre : State}
     (hdec : decodeAt pre = (.JUMPDEST, none))
     (hgas : GasConstants.Gjumpdest ≤ (pre.gasAvailable - UInt256.ofNat 0).toNat)
     (hstack : pre.stack.length ≤ 1024)
@@ -705,7 +705,7 @@ theorem runUntil_one_JUMPDEST {validJumps : Array UInt256} {fuel : ℕ} {pre : S
 
 /-- The tactics are exercised, not merely defined: `x_block` chains two steps
 from the context without either intermediate state being named in the proof. -/
-theorem xReaches_two_steps {validJumps : Array UInt256} {fuel g₁ g₂ : ℕ} {s₀ s₁ s₂ : State}
+theorem xReaches_two_steps {validJumps : Array UInt256} {fuel g₁ g₂ : Nat} {s₀ s₁ s₂ : State}
     (h₁ : XStepAt validJumps (fuel + 1) g₁ s₀ s₁)
     (h₂ : XStepAt validJumps fuel g₂ s₁ s₂) :
     XReaches validJumps (fuel + 2) s₀ fuel s₂ := by
@@ -713,7 +713,7 @@ theorem xReaches_two_steps {validJumps : Array UInt256} {fuel g₁ g₂ : ℕ} {
 
 /-- Three steps, to confirm that `x_block` iterates rather than unfolding a fixed
 depth. -/
-theorem xReaches_three_steps {validJumps : Array UInt256} {fuel g₁ g₂ g₃ : ℕ}
+theorem xReaches_three_steps {validJumps : Array UInt256} {fuel g₁ g₂ g₃ : Nat}
     {s₀ s₁ s₂ s₃ : State}
     (h₁ : XStepAt validJumps (fuel + 2) g₁ s₀ s₁)
     (h₂ : XStepAt validJumps (fuel + 1) g₂ s₁ s₂)
@@ -722,7 +722,7 @@ theorem xReaches_three_steps {validJumps : Array UInt256} {fuel g₁ g₂ g₃ :
   x_block
 
 /-- `x_collapse` moves an `X` goal across a block discharged from the context. -/
-theorem X_eq_of_two_steps {validJumps : Array UInt256} {fuel g₁ g₂ : ℕ} {s₀ s₁ s₂ : State}
+theorem X_eq_of_two_steps {validJumps : Array UInt256} {fuel g₁ g₂ : Nat} {s₀ s₁ s₂ : State}
     (h₁ : XStepAt validJumps (fuel + 1) g₁ s₀ s₁)
     (h₂ : XStepAt validJumps fuel g₂ s₁ s₂) :
     X (fuel + 2) validJumps s₀ = X fuel validJumps s₂ := by

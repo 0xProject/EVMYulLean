@@ -104,12 +104,12 @@ def bloomFilter (a : Array ByteArray) : ByteArray  :=
   let zeroes : ByteArray := ⟨Array.replicate 256 0⟩
   a.foldl set3Bits zeroes
  where
-  setBit (bytes256 : ByteArray) (bitIndex : ℕ) : ByteArray :=
+  setBit (bytes256 : ByteArray) (bitIndex : Nat) : ByteArray :=
     let byteIndex := 255 - bitIndex / 8
     let mask : UInt8 := .ofNat <| 1 <<< (bitIndex % 8)
     let newByte := bytes256[byteIndex]! ||| mask
     bytes256.set! byteIndex newByte
-  bitIndices (x : ByteArray) : List ℕ :=
+  bitIndices (x : ByteArray) : List Nat :=
     let kec := EvmYul.SpongeHash.Keccak256.keccak256 x
     let lowOrder11Bits := λ b ↦ b &&& (1<<<11 - 1)
     [ kec.readWithPadding 0 2

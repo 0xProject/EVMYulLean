@@ -1,4 +1,4 @@
-import Mathlib.Data.Finmap
+import Std.Data.TreeMap
 
 import EvmYul.Wheels
 
@@ -6,7 +6,7 @@ namespace EvmYul
 
 namespace Yul
 
-abbrev VarStore := Finmap (λ _ : Identifier ↦ Literal)
+abbrev VarStore := Std.TreeMap Identifier Literal compare
 
 end Yul
 

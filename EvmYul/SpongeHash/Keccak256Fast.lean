@@ -7,9 +7,8 @@ unboxed `UInt64` lanes and direct `ByteArray` indexing with zero imports outside
 Lean's `Init`.
 
 `EvmYul.SpongeHash.Keccak256` imports this module and proves the `@[csimp]`
-equivalence `keccak256 = keccak256Fast`. Standalone tools (such as
-`scripts/GenerateWrappers.lean`) import only this file so they compile without
-checking the equivalence proofs.
+equivalence `keccak256 = keccak256Fast`. Standalone Lean tools can import only
+this module to compute Keccak-256 without compiling the equivalence proofs.
 -/
 
 namespace EvmYul

@@ -25,9 +25,9 @@ structure ExecutionEnv (τ : OperationType) where
   weiValue  : UInt256
   calldata : ByteArray
   code      : (Yul.Ast.contractCode τ)
-  gasPrice  : ℕ
+  gasPrice  : Nat
   header    : BlockHeader
-  depth     : ℕ
+  depth     : Nat
   perm      : Bool
   blobVersionedHashes : List ByteArray
   chainId   : UInt256 := ⟨1⟩

@@ -1,12 +1,5 @@
--- Requires the following python packages: pycryptodome
-
 import EvmYul.Wheels
-import EvmYul.PerformIO
 import EvmYul.Maps.AccountMap
-import Conform.Wheels
-import EvmYul.EVM.Exception
-
-import EvmYul.State.TrieRoot
 
 open EvmYul ByteArray
 
@@ -36,17 +29,6 @@ def to𝕋 : Withdrawal → 𝕋
       ]
 
 end Withdrawal
-
-def Withdrawal.toBlobs (w : ℕ × ByteArray) : Option (String × String) := do
-  let rlpᵢ ← RLP (.𝔹 (BE w.1))
-  let rlp ← w.2
-  pure (EvmYul.toHex rlpᵢ, EvmYul.toHex rlp)
-
--- EIP-4895
-def Withdrawal.computeTrieRoot (ws : Array ByteArray) : Option ByteArray := do
-  match Array.mapM Withdrawal.toBlobs ((Array.range ws.size).zip ws) with
-    | none => .none
-    | some ws => (ByteArray.ofBlob (blobComputeTrieRoot ws)).toOption
 
 def applyWithdrawals
   (σ : AccountMap .EVM)

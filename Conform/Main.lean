@@ -4,14 +4,14 @@ import EvmYul.FFI.ffi
 def TestsSubdir : System.FilePath := "BlockchainTests"
 def isTestFile (file : System.FilePath) : Bool := file.extension.option false (· == "json")
 
-def logFile (phase : ℕ) : System.FilePath := s!"tests_{phase}.txt"
+def logFile (phase : Nat) : System.FilePath := s!"tests_{phase}.txt"
 
 open EvmYul.Conform in
 instance : ToString TestResult where
   toString tr := tr.elim "Success." id
 
 open EvmYul.Conform in
-def log (testFile : System.FilePath) (testName : String) (result : TestResult) (phase : ℕ := 0) : IO Unit :=
+def log (testFile : System.FilePath) (testName : String) (result : TestResult) (phase : Nat := 0) : IO Unit :=
   IO.FS.withFile (logFile phase) .append λ h ↦ h.putStrLn s!"{testFile.fileName.getD testFile.toString}[{testName}] - {result}\n"
 
 def directoryBlacklist : List System.FilePath := []
@@ -23,8 +23,8 @@ def testFiles (root               : System.FilePath)
               (fileBlacklist      : Array System.FilePath := #[])
               (testBlacklist      : Array String := #[])
               (testWhitelist      : Array String := #[])
-              (phase              : ℕ)
-              (threads            : ℕ := 1)
+              (phase              : Nat)
+              (threads            : Nat := 1)
               (timed              : Bool := false) : IO (Nat × Array String) := do
   let threads := max threads 1
   let isToBeTested (testname : String) : Bool :=
@@ -105,7 +105,7 @@ def main (args : List String) : IO UInt32 := do
       "CALLBlake2f_MaxRounds_d0g0v0_Cancun",
       "SuicideIssue_Cancun"]
 
-  let printResults (result : ℕ × Array String) : IO (ℕ × Array String) := do
+  let printResults (result : Nat × Array String) : IO (Nat × Array String) := do
     let (success, failure) := result
     let total := success + failure.size
     let rate := if total == 0 then 0.0 else (success.toFloat / total.toFloat) * 100.0

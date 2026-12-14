@@ -191,7 +191,7 @@ def serializeInstr : Operation .EVM → UInt8
   | .Log l          => serializeLogInstr l
   | .System s       => serializeSysInstr s
 
-def δ : Operation .EVM → Option ℕ
+def δ : Operation .EVM → Option Nat
   | .STOP           => some 0
   | .ADD            => some 2
   | .MUL            => some 2
@@ -311,7 +311,7 @@ def δ : Operation .EVM → Option ℕ
   | .INVALID        => none
   | .SELFDESTRUCT   => some 1
 
-def α : Operation .EVM → Option ℕ
+def α : Operation .EVM → Option Nat
   | .STOP => some 0
   | .ADD => some 1
   | .MUL => some 1

@@ -151,7 +151,7 @@ private theorem call_succ (ih : Mono fuel)
   · simp only [hcond]
     exact .inr rfl
 
-private theorem step_some_succ (ih : Mono fuel) (gasCost : ℕ)
+private theorem step_some_succ (ih : Mono fuel) (gasCost : Nat)
     (op : Operation .EVM) (arg : Option (UInt256 × Nat)) (evmState : State) (fork : Fork) :
     OutOfFuelOrEq
       (EVM.step (fuel + 1) gasCost (some (op, arg)) evmState fork)
@@ -251,7 +251,7 @@ private theorem step_some_succ (ih : Mono fuel) (gasCost : ℕ)
     | SELFDESTRUCT => exact .inr rfl
   | _ => exact .inr rfl
 
-private theorem step_succ (ih : Mono fuel) (gasCost : ℕ)
+private theorem step_succ (ih : Mono fuel) (gasCost : Nat)
     (instr : Option (Operation .EVM × Option (UInt256 × Nat))) (evmState : State) (fork : Fork) :
     OutOfFuelOrEq
       (EVM.step (fuel + 1) gasCost instr evmState fork)
@@ -365,11 +365,9 @@ private theorem mono_succ {fuel : Nat} (ih : Mono fuel) : Mono (fuel + 1) where
   Θ := Θ_succ ih
 
 theorem mono (fuel : Nat) : Mono fuel := by
-  induction fuel using Nat.strong_induction_on with
-  | _ fuel ih =>
-      cases fuel with
-      | zero => exact mono_zero
-      | succ n => exact mono_succ (ih n (Nat.lt_succ_self n))
+  induction fuel with
+  | zero => exact mono_zero
+  | succ n ih => exact mono_succ ih
 
 /-! ## Monotonicity for `fuel ≤ fuel'` -/
 
@@ -429,7 +427,7 @@ theorem Lambda_fuel_mono {fuel fuel' : Nat} (hle : fuel ≤ fuel')
       σ σ₀ A s o g p v i e ζ H w chainId fork) hle h hr
 
 private theorem Υ_step_mono (fuel : Nat)
-    (σ : AccountMap .EVM) (H_f : ℕ) (H : BlockHeader) (genesisBlockHeader : BlockHeader)
+    (σ : AccountMap .EVM) (H_f : Nat) (H : BlockHeader) (genesisBlockHeader : BlockHeader)
     (blocks : ProcessedBlocks) (T : Transaction) (S_T : AccountAddress)
     (chainId : UInt256) (fork : Fork) :
     EVM.Υ fuel σ H_f H genesisBlockHeader blocks T S_T chainId fork =
@@ -453,7 +451,7 @@ private theorem Υ_step_mono (fuel : Nat)
     · rw [h]; exact .inr rfl
 
 theorem Υ_fuel_mono {fuel fuel' : Nat} (hle : fuel ≤ fuel')
-    {σ : AccountMap .EVM} {H_f : ℕ} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
+    {σ : AccountMap .EVM} {H_f : Nat} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
     {blocks : ProcessedBlocks} {T : Transaction} {S_T : AccountAddress}
     {chainId : UInt256} {fork : Fork}
     {res : Except EVM.Exception (AccountMap .EVM × Substate × Bool × UInt256)}
@@ -534,7 +532,7 @@ def LambdaExec
 
 /-- Executing `Υ` terminates at some fuel with `res ≠ .error (.ExecutionException .OutOfFuel)`. -/
 def UpsilonExec
-    (σ : AccountMap .EVM) (H_f : ℕ) (H : BlockHeader) (genesisBlockHeader : BlockHeader)
+    (σ : AccountMap .EVM) (H_f : Nat) (H : BlockHeader) (genesisBlockHeader : BlockHeader)
     (blocks : ProcessedBlocks) (T : Transaction) (S_T : AccountAddress)
     (chainId : UInt256 := ⟨1⟩) (fork : Fork := .Cancun)
     (res : Except EVM.Exception (AccountMap .EVM × Substate × Bool × UInt256)) : Prop :=
@@ -595,7 +593,7 @@ theorem LambdaExec.of_fuel
   ⟨fuel, h, hr⟩
 
 theorem UpsilonExec.of_fuel
-    {σ : AccountMap .EVM} {H_f : ℕ} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
+    {σ : AccountMap .EVM} {H_f : Nat} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
     {blocks : ProcessedBlocks} {T : Transaction} {S_T : AccountAddress}
     {chainId : UInt256} {fork : Fork}
     {res : Except EVM.Exception (AccountMap .EVM × Substate × Bool × UInt256)}
@@ -671,7 +669,7 @@ theorem LambdaExec.unique
     h₁ hr₁ h₂ hr₂
 
 theorem UpsilonExec.unique
-    {σ : AccountMap .EVM} {H_f : ℕ} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
+    {σ : AccountMap .EVM} {H_f : Nat} {H : BlockHeader} {genesisBlockHeader : BlockHeader}
     {blocks : ProcessedBlocks} {T : Transaction} {S_T : AccountAddress}
     {chainId : UInt256} {fork : Fork}
     {res₁ res₂ : Except EVM.Exception (AccountMap .EVM × Substate × Bool × UInt256)}

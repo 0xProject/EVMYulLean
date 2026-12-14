@@ -25,7 +25,7 @@ private def fromBlobString {α} (f : Blob → Except String α) : FromJson α :=
   }
 
 instance : FromJson UInt256 := fromBlobString UInt256.fromBlob?
-instance : FromJson ℕ := fromBlobString Nat.fromBlob?
+instance : FromJson Nat := fromBlobString Nat.fromBlob?
 
 instance : FromJson AccountAddress := fromBlobString AccountAddress.fromBlob?
 
@@ -60,14 +60,14 @@ instance : FromJson BlockHeader where
         transRoot             := ← json.getObjValAsD! ByteArray      "transactionsTrie"
         receiptRoot           := ← json.getObjValAsD! ByteArray      "receiptTrie"
         logsBloom             := ← json.getObjValAsD! ByteArray      "bloom"
-        difficulty            := ← json.getObjValAsD! ℕ              "difficulty"
-        number                := ← json.getObjValAsD! ℕ              "number"
-        gasLimit              := ← json.getObjValAsD! ℕ              "gasLimit"
-        gasUsed               := ← json.getObjValAsD! ℕ              "gasUsed"
-        timestamp             := ← json.getObjValAsD! ℕ              "timestamp"
+        difficulty            := ← json.getObjValAsD! Nat              "difficulty"
+        number                := ← json.getObjValAsD! Nat              "number"
+        gasLimit              := ← json.getObjValAsD! Nat              "gasLimit"
+        gasUsed               := ← json.getObjValAsD! Nat              "gasUsed"
+        timestamp             := ← json.getObjValAsD! Nat              "timestamp"
         extraData             := ← json.getObjValAsD! ByteArray      "extraData"
         nonce                 := 0 -- [deprecated] 0.
-        baseFeePerGas         := ← json.getObjValAsD! ℕ              "baseFeePerGas"
+        baseFeePerGas         := ← json.getObjValAsD! Nat              "baseFeePerGas"
         parentBeaconBlockRoot := ← json.getObjValAsD! ByteArray      "parentBeaconBlockRoot"
         prevRandao            := ← json.getObjValAsD! UInt256        "mixHash"
         withdrawalsRoot       := ← json.getObjValAsD! ByteArray      "withdrawalsRoot"
