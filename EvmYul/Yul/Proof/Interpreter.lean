@@ -30,6 +30,29 @@ open EvmYul
 open EvmYul.Yul
 open EvmYul.Yul.Ast
 
+theorem _root_.EvmYul.Yul.State.lookup?_eq_get? (s : Yul.State) (x : Identifier) :
+    s.lookup? x = s.store.get? x := by
+  cases s with
+  | Checkpoint j => cases j <;> rfl
+  | _ => rfl
+
+theorem _root_.EvmYul.Yul.State.lookup!_reviveJump (s : Yul.State) (x : Identifier) :
+    s.reviveJump.lookup! x = s.lookup! x := by
+  cases s with
+  | Checkpoint j => cases j <;> rfl
+  | _ => rfl
+
+/-- In the logic the default on a missing entry is the same zero as in `lookup!`. -/
+theorem _root_.EvmYul.Yul.State.getElem!_eq_lookup! (s : Yul.State) (x : Identifier) :
+    s[x]! = s.lookup! x := by
+  by_cases hx : x ∈ s.store
+  · simp only [GetElem?.getElem!, decidableGetElem?, hx, ↓reduceDIte]
+    rfl
+  · simp only [GetElem?.getElem!, decidableGetElem?, hx, ↓reduceDIte,
+      Yul.State.lookup!, Yul.State.lookup?_eq_get?, Std.TreeMap.get?_eq_getElem?,
+      Std.TreeMap.getElem?_eq_none hx]
+    rfl
+
 /-! ## Yul statement, expression, and primitive-operation stepping lemmas -/
 
 theorem exec_checkpoint

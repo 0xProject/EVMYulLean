@@ -370,18 +370,10 @@ and zero when `store` has no entry. -/
 private theorem getElem!_ok_of_lookup {id : Identifier} {shared : EvmYul.SharedState .Yul}
     {store : VarStore} {res : Option EvmYul.UInt256} (hid : store.get? id = res) :
     (Yul.State.Ok shared store)[id]! = res.getD (EvmYul.UInt256.ofNat 0) := by
-  subst hid
-  by_cases hmem : id ∈ store
-  · simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte]
-    rfl
-  · have hnone : store.get? id = none := by
-      cases h : store.get? id with
-      | none => rfl
-      | some v =>
-        exact absurd (Std.TreeMap.mem_iff_isSome_getElem?.mpr
-          (by rw [← Std.TreeMap.get?_eq_getElem?, h]; rfl)) hmem
-    simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte, hnone]
-    rfl
+  rw [Yul.State.getElem!_eq_lookup!, Yul.State.lookup!, Yul.State.lookup?_eq_get?]
+  change (store.get? id).getD ⟨0⟩ = _
+  rw [hid]
+  rfl
 
 /-- Executes `let x := id` from `.Ok shared store` using a `store.get? id = some v` witness. -/
 theorem Exec.let_var_of_lookup {x : Identifier} {id : Identifier} {v : EvmYul.UInt256}
