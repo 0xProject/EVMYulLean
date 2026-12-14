@@ -36,18 +36,7 @@ def extractKeccakMemorySlice (mem : ByteArray) (offset size : Nat) : ByteArray :
     including `size = 0`. -/
 theorem extractKeccakMemorySlice_eq_readWithPadding (mem : ByteArray) (offset size : Nat) :
     extractKeccakMemorySlice mem offset size = mem.readWithPadding offset size := by
-  by_cases h : size = 0
-  · subst h
-    have hread : mem.readWithoutPadding offset 0 = ByteArray.empty := by
-      unfold ByteArray.readWithoutPadding
-      split
-      · rfl
-      · rfl
-    change ByteArray.empty = mem.readWithPadding offset 0
-    unfold ByteArray.readWithPadding
-    rw [ite_eq_right (by decide : ¬ (0 ≥ 2 ^ 64)), hread]
-    rfl
-  · simp [extractKeccakMemorySlice, h]
+  by_cases h : size = 0 <;> simp [extractKeccakMemorySlice, h, ByteArray.readWithPadding_zero]
 
 /-- Total, pure specification of EVM `KECCAK256` over a memory slice parameterized by a digest function. -/
 def evalKeccak256SliceWith (hashFn : ByteArray → ByteArray) (mem : ByteArray) (offset size : Nat) : ByteArray :=
@@ -86,8 +75,7 @@ theorem keccak256MemorySlice_eq_machineState (m : MachineState) (offset size : U
 
 /-- `MachineState.keccak256` hashes `EvmYul.Proof.paddedBytes` and updates `activeWords`
     via `MachineState.M`. -/
-theorem machine_keccak256_result (state : MachineState) (offset size : UInt256)
-    (h64 : size.toNat < 2 ^ 64) :
+theorem machine_keccak256_result (state : MachineState) (offset size : UInt256) :
     state.keccak256 offset size =
       (UInt256.ofNat (fromByteArrayBigEndian
         (EvmYul.SpongeHash.Keccak256.keccak256
@@ -97,7 +85,7 @@ theorem machine_keccak256_result (state : MachineState) (offset size : UInt256)
              (MachineState.M state.activeWords.toNat offset.toNat size.toNat) }) := by
   unfold MachineState.keccak256
   dsimp only
-  rw [EvmYul.Proof.read_paddedBytes state.memory offset.toNat size.toNat h64]
+  rw [EvmYul.Proof.read_paddedBytes state.memory offset.toNat size.toNat]
 
 /-! ## Concrete Keccak-256 test vectors (verified by kernel `rfl`) -/
 

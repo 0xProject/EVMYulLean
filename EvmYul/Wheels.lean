@@ -252,18 +252,17 @@ def ByteArray.readWithoutPadding (source : ByteArray) (addr len : Nat) : ByteArr
     let len := min len (source.size - addr)
     ⟨⟨source.data.toList.drop addr |>.take len⟩⟩
 
-private def inf := 2^66
+/-- The `i`-th byte of `m`, or `0` when `i ≥ m.size`. -/
+def ByteArray.getByte (m : ByteArray) (i : Nat) : UInt8 :=
+  (m.data[i]?).getD 0
 
-/-- Reads `len` bytes from `addr`, zero-padding on the right, and panics when `len ≥ 2⁶⁴`.
+/-- Reads `len` bytes from `addr`, zero-padding on the right.
 Departure from upstream: pads with `Array.replicate` instead of `ffi.ByteArray.zeroes`, whose
 `USize` length wraps modulo `2 ^ System.Platform.numBits` (which can be `2³²`); see
 `ByteArray.write`. -/
 def ByteArray.readWithPadding (source : ByteArray) (addr len : Nat) : ByteArray :=
-  if len ≥ 2^64 then
-    panic! s!"ByteArray.readWithPadding: can not handle byte arrays of length {len}"
-  else
-    let read := source.readWithoutPadding addr len
-    read ++ ⟨Array.replicate (len - read.size) 0⟩
+  let read := source.readWithoutPadding addr len
+  read ++ ⟨Array.replicate (len - read.size) 0⟩
 
 inductive 𝕋 where
   | 𝔹 : ByteArray → 𝕋

@@ -30,6 +30,29 @@ open EvmYul
 open EvmYul.Yul
 open EvmYul.Yul.Ast
 
+theorem _root_.EvmYul.Yul.State.lookup?_eq_get? (s : Yul.State) (x : Identifier) :
+    s.lookup? x = s.store.get? x := by
+  cases s with
+  | Checkpoint j => cases j <;> rfl
+  | _ => rfl
+
+theorem _root_.EvmYul.Yul.State.lookup!_reviveJump (s : Yul.State) (x : Identifier) :
+    s.reviveJump.lookup! x = s.lookup! x := by
+  cases s with
+  | Checkpoint j => cases j <;> rfl
+  | _ => rfl
+
+/-- In the logic the default on a missing entry is the same zero as in `lookup!`. -/
+theorem _root_.EvmYul.Yul.State.getElem!_eq_lookup! (s : Yul.State) (x : Identifier) :
+    s[x]! = s.lookup! x := by
+  by_cases hx : x ∈ s.store
+  · simp only [GetElem?.getElem!, decidableGetElem?, hx, ↓reduceDIte]
+    rfl
+  · simp only [GetElem?.getElem!, decidableGetElem?, hx, ↓reduceDIte,
+      Yul.State.lookup!, Yul.State.lookup?_eq_get?, Std.TreeMap.get?_eq_getElem?,
+      Std.TreeMap.getElem?_eq_none hx]
+    rfl
+
 /-! ## Yul statement, expression, and primitive-operation stepping lemmas -/
 
 theorem exec_checkpoint
@@ -110,48 +133,13 @@ theorem exec_let_call
         (EvmYul.Yul.reverse' (EvmYul.Yul.evalArgs fuel args.reverse code (.Ok shared store))) :=
   (EvmYul.Yul.exec.eq_def (fuel + 1) _ code (.Ok shared store)).trans rfl
 
-theorem exec_assign_lit
-    (fuel : Nat) (v : EvmYul.Identifier) (lit : EvmYul.Literal)
-    (code : Option EvmYul.Yul.Ast.YulContract)
-    (shared : EvmYul.SharedState .Yul) (store : EvmYul.Yul.VarStore) :
-    EvmYul.Yul.exec (fuel + 1)
-        (EvmYul.Yul.Ast.Stmt.Assign [v] (EvmYul.Yul.Ast.Expr.Lit lit)) code
-        (.Ok shared store) =
-      .ok ((EvmYul.Yul.State.Ok shared store).insert v lit) :=
-  (EvmYul.Yul.exec.eq_def (fuel + 1) _ code (.Ok shared store)).trans rfl
-
-theorem exec_assign_var
-    (fuel : Nat) (v : EvmYul.Identifier) (id : EvmYul.Identifier)
-    (code : Option EvmYul.Yul.Ast.YulContract)
-    (shared : EvmYul.SharedState .Yul) (store : EvmYul.Yul.VarStore) :
-    EvmYul.Yul.exec (fuel + 1)
-        (EvmYul.Yul.Ast.Stmt.Assign [v] (EvmYul.Yul.Ast.Expr.Var id)) code
-        (.Ok shared store) =
-      .ok ((EvmYul.Yul.State.Ok shared store).insert v
-        (EvmYul.Yul.State.Ok shared store)[id]!) :=
-  (EvmYul.Yul.exec.eq_def (fuel + 1) _ code (.Ok shared store)).trans rfl
-
-theorem exec_assign_prim
-    (fuel : Nat) (vars : List EvmYul.Identifier) (prim : EvmYul.Operation .Yul)
-    (args : List EvmYul.Yul.Ast.Expr) (code : Option EvmYul.Yul.Ast.YulContract)
-    (shared : EvmYul.SharedState .Yul) (store : EvmYul.Yul.VarStore) :
-    EvmYul.Yul.exec (fuel + 1)
-        (EvmYul.Yul.Ast.Stmt.Assign vars (EvmYul.Yul.Ast.Expr.Call (.inl prim) args))
-        code (.Ok shared store) =
-      EvmYul.Yul.execPrimCall fuel prim vars
-        (EvmYul.Yul.reverse' (EvmYul.Yul.evalArgs fuel args.reverse code (.Ok shared store))) :=
-  (EvmYul.Yul.exec.eq_def (fuel + 1) _ code (.Ok shared store)).trans rfl
-
-theorem exec_assign_call
-    (fuel : Nat) (vars : List EvmYul.Identifier) (fn : EvmYul.Yul.Ast.YulFunctionName)
-    (args : List EvmYul.Yul.Ast.Expr) (code : Option EvmYul.Yul.Ast.YulContract)
-    (shared : EvmYul.SharedState .Yul) (store : EvmYul.Yul.VarStore) :
-    EvmYul.Yul.exec (fuel + 1)
-        (EvmYul.Yul.Ast.Stmt.Assign vars (EvmYul.Yul.Ast.Expr.Call (.inr fn) args))
-        code (.Ok shared store) =
-      EvmYul.Yul.execCall fuel fn vars code
-        (EvmYul.Yul.reverse' (EvmYul.Yul.evalArgs fuel args.reverse code (.Ok shared store))) :=
-  (EvmYul.Yul.exec.eq_def (fuel + 1) _ code (.Ok shared store)).trans rfl
+/-- The flat variable store gives assignment and initialized declaration the same update.
+The syntax stays distinct for the interpreter that checks lexical scope. -/
+theorem exec_assign_eq_let (fuel : Nat) (vars : List Identifier) (e : Expr)
+    (code : Option YulContract) (s : Yul.State) :
+    Yul.exec fuel (.Assign vars e) code s = Yul.exec fuel (.Let vars (some e)) code s := by
+  cases fuel <;> cases s <;>
+    rw [Yul.exec.eq_def, Yul.exec.eq_def _ (.Let vars (some e))]
 
 theorem exec_if
     (fuel : Nat) (cond : EvmYul.Yul.Ast.Expr) (body : List EvmYul.Yul.Ast.Stmt)

@@ -301,6 +301,28 @@ theorem Exec.congr {st : Stmt} {code : Option YulContract} {s : Yul.State}
 
 /-! ## Leaf statements and expression evaluation -/
 
+theorem Exec.assign_of_let {vars : List Identifier} {e : Expr} {code : Option YulContract}
+    {s : Yul.State} {r : Except Yul.Exception Yul.State}
+    (h : Exec (.Let vars (some e)) code s r) : Exec (.Assign vars e) code s r :=
+  let ⟨fuel, run, done⟩ := h
+  ⟨fuel, (Interpreter.exec_assign_eq_let fuel vars e code s).trans run, done⟩
+
+theorem Exec.block_assign_of_let {vars : List Identifier} {e : Expr} {rest : List Stmt}
+    {code : Option YulContract} {s : Yul.State} {r : Except Yul.Exception Yul.State}
+    (h : Exec (.Block (.Let vars (some e) :: rest)) code s r) :
+    Exec (.Block (.Assign vars e :: rest)) code s r := by
+  obtain ⟨fuel, run, done⟩ := h
+  refine ⟨fuel, ?_, done⟩
+  refine Eq.trans ?_ run
+  cases fuel with
+  | zero => rw [Yul.exec.eq_def, Yul.exec.eq_def 0 (.Block (.Let vars (some e) :: rest))]
+  | succ fuel =>
+    cases s with
+    | Ok shared store =>
+      rw [Interpreter.exec_block_cons, Interpreter.exec_block_cons, Interpreter.exec_assign_eq_let]
+    | OutOfFuel | Checkpoint _ =>
+      rw [Yul.exec.eq_def, Yul.exec.eq_def _ (.Block (.Let vars (some e) :: rest))]
+
 /-- Casts `Except.error e ≠ .error .OutOfFuel` to another `Except` return type. -/
 private theorem error_ne_outOfFuel {α β : Type} {e : Yul.Exception}
     (h : (Except.error e : Except Yul.Exception α) ≠ .error .OutOfFuel) :
@@ -327,7 +349,7 @@ theorem Exec.assign_lit {x : Identifier} {v : EvmYul.UInt256} {code : Option Yul
     {shared : EvmYul.SharedState .Yul} {store : VarStore} :
     Exec (.Assign [x] (.Lit v)) code (.Ok shared store)
       (.ok ((Yul.State.Ok shared store).insert x v)) :=
-  Exec.of_fuel 1 (Interpreter.exec_assign_lit 0 x v code shared store)
+  Exec.assign_of_let Exec.let_lit
 
 /-- Executes `let x := id` (variable right-hand side) from a normal state. -/
 theorem Exec.let_var {x : Identifier} {id : Identifier} {code : Option YulContract}
@@ -341,25 +363,17 @@ theorem Exec.assign_var {x : Identifier} {id : Identifier} {code : Option YulCon
     {shared : EvmYul.SharedState .Yul} {store : VarStore} :
     Exec (.Assign [x] (.Var id)) code (.Ok shared store)
       (.ok ((Yul.State.Ok shared store).insert x (Yul.State.Ok shared store)[id]!)) :=
-  Exec.of_fuel 1 (Interpreter.exec_assign_var 0 x id code shared store)
+  Exec.assign_of_let Exec.let_var
 
 /-- The value that the interpreter reads for the variable `id`: the value of the entry of `id`,
 and zero when `store` has no entry. -/
 private theorem getElem!_ok_of_lookup {id : Identifier} {shared : EvmYul.SharedState .Yul}
     {store : VarStore} {res : Option EvmYul.UInt256} (hid : store.get? id = res) :
     (Yul.State.Ok shared store)[id]! = res.getD (EvmYul.UInt256.ofNat 0) := by
-  subst hid
-  by_cases hmem : id ∈ store
-  · simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte]
-    rfl
-  · have hnone : store.get? id = none := by
-      cases h : store.get? id with
-      | none => rfl
-      | some v =>
-        exact absurd (Std.TreeMap.mem_iff_isSome_getElem?.mpr
-          (by rw [← Std.TreeMap.get?_eq_getElem?, h]; rfl)) hmem
-    simp only [GetElem?.getElem!, decidableGetElem?, Yul.State.store, hmem, ↓reduceDIte, hnone]
-    rfl
+  rw [Yul.State.getElem!_eq_lookup!, Yul.State.lookup!, Yul.State.lookup?_eq_get?]
+  change (store.get? id).getD ⟨0⟩ = _
+  rw [hid]
+  rfl
 
 /-- Executes `let x := id` from `.Ok shared store` using a `store.get? id = some v` witness. -/
 theorem Exec.let_var_of_lookup {x : Identifier} {id : Identifier} {v : EvmYul.UInt256}
@@ -376,10 +390,8 @@ theorem Exec.assign_var_of_lookup {x : Identifier} {id : Identifier} {v : EvmYul
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
     (hid : store.get? id = some v) :
     Exec (.Assign [x] (.Var id)) code (.Ok shared store)
-      (.ok ((Yul.State.Ok shared store).insert x v)) := by
-  have hval : (Yul.State.Ok shared store)[id]! = v := getElem!_ok_of_lookup hid
-  simpa [hval] using (Exec.assign_var (x := x) (id := id) (code := code)
-    (shared := shared) (store := store))
+      (.ok ((Yul.State.Ok shared store).insert x v)) :=
+  Exec.assign_of_let (Exec.let_var_of_lookup hid)
 
 /-- Executes `let x := id` from `.Ok shared store` when `store` has no entry for `id`. The
 variable then has the value zero. -/
@@ -399,11 +411,8 @@ theorem Exec.assign_var_of_lookup_none {x : Identifier} {id : Identifier}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
     (hid : store.get? id = none) :
     Exec (.Assign [x] (.Var id)) code (.Ok shared store)
-      (.ok ((Yul.State.Ok shared store).insert x (EvmYul.UInt256.ofNat 0))) := by
-  have hval : (Yul.State.Ok shared store)[id]! = EvmYul.UInt256.ofNat 0 :=
-    getElem!_ok_of_lookup hid
-  simpa [hval] using (Exec.assign_var (x := x) (id := id) (code := code)
-    (shared := shared) (store := store))
+      (.ok ((Yul.State.Ok shared store).insert x (EvmYul.UInt256.ofNat 0))) :=
+  Exec.assign_of_let (Exec.let_var_of_lookup_none hid)
 
 /-- Executes `leave` from a normal state, producing a `Leave` checkpoint. -/
 theorem Exec.leave {code : Option YulContract} {shared : EvmYul.SharedState .Yul}
@@ -721,13 +730,8 @@ theorem Exec.assign_call {vars : List Identifier} {fn : YulFunctionName} {argsRe
     (hargs : EvalArgs argsRev code (.Ok shared store) (.ok (s₁, argValsRev)))
     (hcall : Call argValsRev.reverse (.some fn) code s₁ r) :
     Exec (.Assign vars (.Call (.inr fn) argsRev.reverse)) code (.Ok shared store)
-      (Yul.multifill' vars r) := by
-  obtain ⟨fArgs, hargs, hrArgs⟩ := hargs
-  obtain ⟨fCall, hcall, hr⟩ := hcall
-  refine ⟨(max fArgs fCall + 1).succ, ?_, multifill'_ne_outOfFuel hr⟩
-  rw [Interpreter.exec_assign_call]
-  exact execCall_of_evalArgs (Fuel.evalArgs_fuel_mono (by omega) hargs hrArgs)
-    (Fuel.call_fuel_mono (Nat.le_max_right fArgs fCall) hcall hr)
+      (Yul.multifill' vars r) :=
+  Exec.assign_of_let (Exec.let_call hargs hcall)
 
 /-- Propagates an argument-evaluation error out of `let vars := fn(args)`. -/
 theorem Exec.let_call_args_error {vars : List Identifier} {fn : YulFunctionName}
@@ -746,10 +750,8 @@ theorem Exec.assign_call_args_error {vars : List Identifier} {fn : YulFunctionNa
     {shared : EvmYul.SharedState .Yul} {store : VarStore} {e : Yul.Exception}
     (hargs : EvalArgs argsRev code (.Ok shared store) (.error e)) :
     Exec (.Assign vars (.Call (.inr fn) argsRev.reverse)) code (.Ok shared store)
-      (.error e) := by
-  obtain ⟨fArgs, hargs, hr⟩ := hargs
-  refine ⟨fArgs.succ, ?_, error_ne_outOfFuel hr⟩
-  rw [Interpreter.exec_assign_call, List.reverse_reverse, hargs, Yul.reverse', Yul.execCall.eq_def]
+      (.error e) :=
+  Exec.assign_of_let (Exec.let_call_args_error hargs)
 
 /-- Steps an expression statement `fn(args)`, expecting zero return values. -/
 theorem Exec.exprstmt_call {fn : YulFunctionName} {argsRev : List Expr}
@@ -841,11 +843,8 @@ theorem Exec.assign_prim
     (hargs : EvalArgs argsRev code (.Ok shared store) (.ok (s₁, valuesRev)))
     (hprim : PrimCall operation valuesRev.reverse s₁ r) :
     Exec (.Assign vars (.Call (.inl operation) argsRev.reverse)) code (.Ok shared store)
-      (Yul.multifill' vars r) := by
-  obtain ⟨fuel, hargs, hprim, hr⟩ := primCall_after_args hargs hprim
-  refine Exec.of_fuel fuel.succ ?_ (multifill'_ne_outOfFuel hr)
-  simp only [Interpreter.exec_assign_prim, List.reverse_reverse, hargs, Yul.reverse',
-    Yul.execPrimCall.eq_def, hprim]
+      (Yul.multifill' vars r) :=
+  Exec.assign_of_let (Exec.let_prim hargs hprim)
 
 /-- Propagates an argument evaluation error out of `let vars := op(args)`. -/
 theorem Exec.let_prim_args_error
@@ -861,11 +860,8 @@ theorem Exec.let_prim_args_error
 theorem Exec.assign_prim_args_error
     (hargs : EvalArgs argsRev code (.Ok shared store) (.error e)) :
     Exec (.Assign vars (.Call (.inl operation) argsRev.reverse)) code (.Ok shared store)
-      (.error e) := by
-  obtain ⟨fuel, hargs, hr⟩ := hargs
-  refine Exec.of_fuel fuel.succ ?_ (error_ne_outOfFuel hr)
-  simp only [Interpreter.exec_assign_prim, List.reverse_reverse, hargs, Yul.reverse',
-    Yul.execPrimCall.eq_def]
+      (.error e) :=
+  Exec.assign_of_let (Exec.let_prim_args_error hargs)
 
 /-- Executes a standalone built-in operation statement `op(args)` from a normal state, expecting
 zero return values. -/

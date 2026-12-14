@@ -78,7 +78,7 @@ theorem zero_mul (a : UInt256) : ⟨0⟩ * a = ⟨0⟩ := by
 theorem toNat_lt_size (a : UInt256) : a.toNat < UInt256.size := by
   simpa [UInt256.toNat, UInt256.size] using a.toBitVec.isLt
 
-private theorem toNat_lt_pow256 (a : UInt256) : a.toNat < 2 ^ 256 := a.toBitVec.isLt
+theorem toNat_lt_pow256 (a : UInt256) : a.toNat < 2 ^ 256 := a.toBitVec.isLt
 
 theorem eq_of_toNat_eq {a b : UInt256} (h : a.toNat = b.toNat) : a = b :=
   UInt256.ext (BitVec.eq_of_toNat_eq h)
@@ -232,29 +232,18 @@ theorem toSigned_eq_ofNat_uint256OfInt {x : Int} (hlo : -(UInt256.size : Int) �
 
 /-! ## Pure `Nat` and `Int` arithmetic helpers -/
 
-private theorem nat_or_div_two (a b : Nat) : (a ||| b) / 2 = a / 2 ||| b / 2 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  have hsr : ∀ x : Nat, x / 2 = x >>> 1 := fun x => by
-    rw [Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  simp [hsr, Nat.testBit_or, Nat.testBit_shiftRight]
-
-private theorem int_tdiv_natCast (n m : Nat) : (n : Int).tdiv (m : Int) = ((n / m : Nat) : Int) :=
-  rfl
-
-private theorem int_tmod_natCast (n m : Nat) : (n : Int).tmod (m : Int) = ((n % m : Nat) : Int) :=
-  rfl
-
-private theorem int_tmod_bounds (x d : Int) :
+theorem int_tmod_bounds (x d : Int) :
     (0 ≤ x → 0 ≤ x.tmod d ∧ x.tmod d ≤ x) ∧ (x ≤ 0 → x ≤ x.tmod d ∧ x.tmod d ≤ 0) := by
-  obtain ⟨n, rfl | rfl⟩ := Int.eq_nat_or_neg x <;> obtain ⟨m, rfl | rfl⟩ := Int.eq_nat_or_neg d
-  · rw [int_tmod_natCast]; have h := Nat.mod_le n m; generalize n % m = q at h ⊢; omega
-  · rw [Int.tmod_neg, int_tmod_natCast]; have h := Nat.mod_le n m
-    generalize n % m = q at h ⊢; omega
-  · rw [Int.neg_tmod, int_tmod_natCast]; have h := Nat.mod_le n m
-    generalize n % m = q at h ⊢; omega
-  · rw [Int.neg_tmod, Int.tmod_neg, int_tmod_natCast]
-    have h := Nat.mod_le n m; generalize n % m = q at h ⊢; omega
+  have bound : (x.tmod d).natAbs ≤ x.natAbs := by
+    rw [Int.natAbs_tmod]
+    exact Nat.mod_le _ _
+  constructor
+  · intro hx
+    exact ⟨Int.tmod_nonneg _ hx, by omega⟩
+  · intro hx
+    have := Int.tmod_nonneg d (Int.neg_nonneg_of_nonpos hx)
+    rw [Int.neg_tmod] at this
+    omega
 
 /-! ## The signed number of a word -/
 
@@ -851,7 +840,9 @@ private theorem nat_or_eq_add_of_disjoint {a b : Nat}
         rw [Nat.testBit_succ, Nat.testBit_succ] at h1
         exact h1 hi
       have hrec := ih (a / 2) hlt hdiv_disj
-      have hdiv_or := nat_or_div_two a b
+      have hdiv_or : (a ||| b) / 2 = a / 2 ||| b / 2 := by
+        simpa only [Nat.shiftRight_eq_div_pow, Nat.pow_one] using
+          (Nat.shiftRight_or_distrib (a := a) (b := b) (i := 1))
       have hbit0 : ¬ (a % 2 = 1 ∧ b % 2 = 1) := by
         intro ⟨ha1, hb1⟩
         have h0 := h 0
@@ -875,14 +866,7 @@ private theorem nat_or_eq_add_of_disjoint {a b : Nat}
 when `b < 2ᵏ`. -/
 private theorem nat_mul_two_pow_or_eq_add (a : Nat) {k b : Nat} (hb : b < 2 ^ k) :
     (a * 2 ^ k) ||| b = a * 2 ^ k + b := by
-  apply nat_or_eq_add_of_disjoint
-  intro i ⟨ha_bit, hb_bit⟩
-  by_cases hi : i < k
-  · rw [← Nat.shiftLeft_eq, Nat.testBit_shiftLeft] at ha_bit
-    simp [show ¬ (k ≤ i) by omega] at ha_bit
-  · rw [Nat.testBit_lt_two_pow
-      (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) (by omega)))] at hb_bit
-    cases hb_bit
+  rw [Nat.mul_comm, Nat.two_pow_add_eq_or_of_lt hb]
 
 /-- Disjoint bit fields combine without carry: shifting `hi` left by `shift` bits clears the low
 `shift` bits, so bitwise OR with `lo < 2ˢʰⁱᶠᵗ` equals word addition. -/
@@ -1073,19 +1057,19 @@ theorem sdiv_toNat (a b : UInt256) :
   unfold UInt256.sdiv
   by_cases hna : 2 ^ 255 ≤ a.toNat <;> by_cases hnb : 2 ^ 255 ≤ b.toNat
   · rw [ite_eq_left hna, ite_eq_left hnb, div_toNat, abs_toNat_of_ge hna, abs_toNat_of_ge hnb,
-      hneg a.toNat ha hna, hneg b.toNat hb hnb, Int.neg_tdiv_neg, int_tdiv_natCast]
+      hneg a.toNat ha hna, hneg b.toNat hb hnb, Int.neg_tdiv_neg, ← Int.ofNat_tdiv]
     exact (hpos _ (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by omega))).symm
   · rw [ite_eq_left hna, ite_eq_right hnb, neg_toNat, div_toNat, abs_toNat_of_ge hna,
       hneg a.toNat ha hna, int256_of_lt (by omega : b.toNat < 2 ^ 255), Int.neg_tdiv,
-      int_tdiv_natCast]
+      ← Int.ofNat_tdiv]
     exact (hnegq _ (Nat.le_trans (Nat.div_le_self _ _) (by omega))).symm
   · rw [ite_eq_right hna, ite_eq_left hnb, neg_toNat, div_toNat, abs_toNat_of_ge hnb,
       int256_of_lt (by omega : a.toNat < 2 ^ 255), hneg b.toNat hb hnb, Int.tdiv_neg,
-      int_tdiv_natCast]
+      ← Int.ofNat_tdiv]
     exact (hnegq _ (Nat.le_trans (Nat.div_le_self _ _) (by omega))).symm
   · rw [ite_eq_right hna, ite_eq_right hnb, div_toNat,
       int256_of_lt (by omega : a.toNat < 2 ^ 255), int256_of_lt (by omega : b.toNat < 2 ^ 255),
-      int_tdiv_natCast]
+      ← Int.ofNat_tdiv]
     exact (hpos _ (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)).symm
 
 /-- The quotient of two numbers of the signed range is in the signed range, except for
@@ -1093,19 +1077,19 @@ theorem sdiv_toNat (a b : UInt256) :
 private theorem tdiv_range {x y : Int} (hx1 : -(2 ^ 255) ≤ x) (hx2 : x < 2 ^ 255)
     (h : x ≠ -(2 ^ 255) ∨ y ≠ -1) : -(2 ^ 255) ≤ x.tdiv y ∧ x.tdiv y < 2 ^ 255 := by
   obtain ⟨n, rfl | rfl⟩ := Int.eq_nat_or_neg x <;> obtain ⟨m, rfl | rfl⟩ := Int.eq_nat_or_neg y
-  · rw [int_tdiv_natCast]
+  · rw [← Int.ofNat_tdiv]
     have hle := Nat.div_le_self n m
     generalize n / m = q at hle ⊢
     omega
-  · rw [Int.tdiv_neg, int_tdiv_natCast]
+  · rw [Int.tdiv_neg, ← Int.ofNat_tdiv]
     have hle := Nat.div_le_self n m
     generalize n / m = q at hle ⊢
     omega
-  · rw [Int.neg_tdiv, int_tdiv_natCast]
+  · rw [Int.neg_tdiv, ← Int.ofNat_tdiv]
     have hle := Nat.div_le_self n m
     generalize n / m = q at hle ⊢
     omega
-  · rw [Int.neg_tdiv_neg, int_tdiv_natCast]
+  · rw [Int.neg_tdiv_neg, ← Int.ofNat_tdiv]
     have hlt : n / m < 2 ^ 255 := by
       by_cases hm : m = 1
       · subst hm
@@ -1179,22 +1163,22 @@ theorem smod_toNat (a b : UInt256) :
       unfold UInt256.sgn
       by_cases hna : 2 ^ 255 ≤ a.toNat <;> by_cases hnb : 2 ^ 255 ≤ b.toNat
       · rw [ite_eq_left hna, abs_toNat_of_ge hna, abs_toNat_of_ge hnb,
-          hneg a.toNat ha hna, hneg b.toNat hb hnb, Int.neg_tmod, Int.tmod_neg, int_tmod_natCast]
+          hneg a.toNat ha hna, hneg b.toNat hb hnb, Int.neg_tmod, Int.tmod_neg, ← Int.ofNat_tmod]
         omega
       · rw [ite_eq_left hna, abs_toNat_of_ge hna, abs_toNat_of_lt (by omega),
           hneg a.toNat ha hna, int256_of_lt (by omega : b.toNat < 2 ^ 255), Int.neg_tmod,
-          int_tmod_natCast]
+          ← Int.ofNat_tmod]
         omega
       · rw [ite_eq_right hna, abs_toNat_of_lt (by omega), abs_toNat_of_ge hnb,
           int256_of_lt (by omega : a.toNat < 2 ^ 255), hneg b.toNat hb hnb, Int.tmod_neg,
-          int_tmod_natCast]
+          ← Int.ofNat_tmod]
         by_cases ha0 : a.toNat = 0
         · rw [ite_eq_left ((eq0_eq_true_iff a).mpr ha0), ha0, Nat.zero_mod]
           rfl
         · rw [ite_eq_right (fun h => ha0 ((eq0_eq_true_iff a).mp h)), Int.one_mul]
       · rw [ite_eq_right hna, abs_toNat_of_lt (by omega), abs_toNat_of_lt (by omega),
           int256_of_lt (by omega : a.toNat < 2 ^ 255), int256_of_lt (by omega : b.toNat < 2 ^ 255),
-          int_tmod_natCast]
+          ← Int.ofNat_tmod]
         by_cases ha0 : a.toNat = 0
         · rw [ite_eq_left ((eq0_eq_true_iff a).mpr ha0), ha0, Nat.zero_mod]
           rfl
@@ -1536,5 +1520,230 @@ theorem signextend_of_int_range {a b : UInt256}
       rw [hmod, ite_eq_right (by omega)]
       omega
   · rw [ite_eq_right ha]
+
+/-! ## Constant masks and packed bit fields -/
+
+private theorem shifted_field_lt {value width shift : Nat}
+    (hwidth : shift + width ≤ 256) (hv : value < 2 ^ width) :
+    value * 2 ^ shift < 2 ^ 256 := by
+  apply Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hv (Nat.two_pow_pos shift))
+  rw [← Nat.pow_add, Nat.add_comm]
+  exact Nat.pow_le_pow_right (by decide) hwidth
+
+/-- `(1 <<< k) - 1 = 2ᵏ − 1` for every shift width `k < 256`. -/
+theorem one_shiftLeft_sub_one {k : Nat} (hk : k < 256) :
+    (UInt256.ofNat 1).shiftLeft (UInt256.ofNat k) - UInt256.ofNat 1 =
+      UInt256.ofNat (2 ^ k - 1) := by
+  have hk256 : k < 2 ^ 256 := Nat.lt_trans hk (by decide)
+  have hpow_lt : 2 ^ k < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) hk
+  have hpow_pos : 0 < 2 ^ k := Nat.two_pow_pos k
+  apply eq_of_toNat_eq
+  have h1 : (UInt256.ofNat 1).toNat = 1 := toNat_ofNat_of_lt (by decide)
+  have hk' : (UInt256.ofNat k).toNat = k := toNat_ofNat_of_lt hk256
+  have hshl : ((UInt256.ofNat 1).shiftLeft (UInt256.ofNat k)).toNat = 2 ^ k := by
+    rw [shiftLeft_toNat_of_lt (by rw [h1, hk', Nat.one_mul]; exact hpow_lt), h1, hk', Nat.one_mul]
+  rw [sub_toNat_of_le (by rw [hshl, h1]; omega), hshl, h1,
+    toNat_ofNat_of_lt (by unfold UInt256.size; omega)]
+
+/-- The mask `2ᵏ − 1` leaves a word below `2ᵏ` unchanged. -/
+theorem land_mask_of_toNat_lt {a : UInt256} {k : Nat} (h : a.toNat < 2 ^ k) :
+    UInt256.land a (UInt256.ofNat (2 ^ k - 1)) = a :=
+  land_mask_of_lt (Nat.sub_add_cancel (Nat.two_pow_pos k)) h
+
+/-- Extracting a `width`-bit field at bit offset `shift` via `(w >>> shift) &&& mask`. -/
+theorem shiftRight_land_mask_toNat {w shift : UInt256} {m width : Nat}
+    (hm : m + 1 = 2 ^ width) :
+    (UInt256.land (UInt256.shiftRight w shift) (UInt256.ofNat m)).toNat =
+      w.toNat / 2 ^ shift.toNat % 2 ^ width := by
+  rw [land_mask_toNat hm, shiftRight_toNat]
+
+private theorem testBit_land_lnot_shiftLeft_mask {x shift : UInt256} {m w i : Nat}
+    (hm : m + 1 = 2 ^ w) (hsw : shift.toNat + w ≤ 256) :
+    (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m) shift))).toNat.testBit i =
+      if shift.toNat ≤ i ∧ i < shift.toNat + w then false else x.toNat.testBit i := by
+  have hx := toNat_lt_pow256 x
+  have hpow_pos := Nat.two_pow_pos w
+  have hm_eq : m = 2 ^ w - 1 := by omega
+  have hw_le : w ≤ 256 := by omega
+  have hm_lt : m < 2 ^ 256 := Nat.lt_of_lt_of_le (by omega : m < 2 ^ w)
+    (Nat.pow_le_pow_right (by decide) hw_le)
+  have hshl_lt := shifted_field_lt (value := m) hsw (by omega)
+  have hshl : (UInt256.shiftLeft (UInt256.ofNat m) shift).toNat = m * 2 ^ shift.toNat := by
+    rw [shiftLeft_toNat_of_lt (by rw [toNat_ofNat_of_lt hm_lt]; exact hshl_lt),
+      toNat_ofNat_of_lt hm_lt]
+  rw [land_toNat, lnot_toNat, UInt256.size, hshl, Nat.testBit_and]
+  by_cases hi256 : i < 256
+  · rw [nat_testBit_two_pow_sub_one_sub hshl_lt hi256, ← Nat.shiftLeft_eq,
+      Nat.testBit_shiftLeft, hm_eq, Nat.testBit_two_pow_sub_one]
+    by_cases hin : shift.toNat ≤ i ∧ i < shift.toNat + w
+    · have h2 : decide (i - shift.toNat < w) = true := decide_eq_true (by omega)
+      simp [hin, h2]
+    · rw [ite_eq_right hin]
+      by_cases hge : shift.toNat ≤ i
+      · have h1 : decide (shift.toNat ≤ i) = true := decide_eq_true hge
+        have h2 : decide (i - shift.toNat < w) = false := decide_eq_false (by omega)
+        simp [h1, h2]
+      · have h1 : decide (shift.toNat ≤ i) = false := decide_eq_false hge
+        simp [h1]
+  · have hnot : ¬ (shift.toNat ≤ i ∧ i < shift.toNat + w) := by omega
+    have hx0 : x.toNat.testBit i = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx
+        (Nat.pow_le_pow_right (by decide) (by omega)))
+    rw [ite_eq_right hnot, hx0, Bool.false_and]
+
+private theorem testBit_bitfield_insert {x shift v : UInt256} {m w i : Nat}
+    (hm : m + 1 = 2 ^ w) (hsw : shift.toNat + w ≤ 256) (hv : v.toNat < 2 ^ w) :
+    (UInt256.lor
+      (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m) shift)))
+      (UInt256.shiftLeft v shift)).toNat.testBit i =
+      if shift.toNat ≤ i ∧ i < shift.toNat + w then v.toNat.testBit (i - shift.toNat)
+      else x.toNat.testBit i := by
+  have hv_lt := shifted_field_lt hsw hv
+  rw [lor_toNat, Nat.testBit_or, testBit_land_lnot_shiftLeft_mask hm hsw,
+    shiftLeft_toNat_of_lt hv_lt, ← Nat.shiftLeft_eq, Nat.testBit_shiftLeft]
+  by_cases hin : shift.toNat ≤ i ∧ i < shift.toNat + w
+  · simp [hin]
+  · rw [ite_eq_right hin, ite_eq_right hin]
+    by_cases hge : shift.toNat ≤ i
+    · have hv0 : v.toNat.testBit (i - shift.toNat) = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hv
+          (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [hv0]
+    · have h1 : decide (shift.toNat ≤ i) = false := decide_eq_false hge
+      simp [h1]
+
+/-- Clearing the `w`-bit field at bit offset `shift` via `x &&& ~~~(mask <<< shift)`. -/
+theorem land_lnot_shiftLeft_mask_toNat {x shift : UInt256} {m w : Nat}
+    (hm : m + 1 = 2 ^ w) (hsw : shift.toNat + w ≤ 256) :
+    (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m) shift))).toNat =
+      x.toNat - x.toNat / 2 ^ shift.toNat % 2 ^ w * 2 ^ shift.toNat := by
+  let cleared := (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m) shift))).toNat
+  let field := x.toNat / 2 ^ shift.toNat % 2 ^ w * 2 ^ shift.toNat
+  have hfield_tb : ∀ i, field.testBit i =
+      if shift.toNat ≤ i ∧ i < shift.toNat + w then x.toNat.testBit i else false := by
+    intro i
+    change ((x.toNat / 2 ^ shift.toNat % 2 ^ w) * 2 ^ shift.toNat).testBit i = _
+    rw [← Nat.shiftLeft_eq, Nat.testBit_shiftLeft, Nat.testBit_mod_two_pow,
+      ← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight]
+    by_cases hin : shift.toNat ≤ i ∧ i < shift.toNat + w
+    · have h2 : decide (i - shift.toNat < w) = true := decide_eq_true (by omega)
+      have h3 : shift.toNat + (i - shift.toNat) = i := by omega
+      simp [hin, h2, h3]
+    · rw [ite_eq_right hin]
+      by_cases hge : shift.toNat ≤ i
+      · have h2 : decide (i - shift.toNat < w) = false := decide_eq_false (by omega)
+        simp [h2]
+      · have h1 : decide (shift.toNat ≤ i) = false := decide_eq_false hge
+        simp [h1]
+  have hsum : cleared + field = x.toNat := by
+    rw [← nat_or_eq_add_of_disjoint]
+    · apply Nat.eq_of_testBit_eq
+      intro i
+      rw [Nat.testBit_or, testBit_land_lnot_shiftLeft_mask hm hsw, hfield_tb]
+      split <;> simp
+    · intro i ⟨h1, h2⟩
+      rw [testBit_land_lnot_shiftLeft_mask hm hsw] at h1
+      rw [hfield_tb] at h2
+      by_cases hin : shift.toNat ≤ i ∧ i < shift.toNat + w
+      · rw [ite_eq_left hin] at h1; cases h1
+      · rw [ite_eq_right hin] at h2; cases h2
+  change cleared = x.toNat - field
+  omega
+
+/-- Clearing the low `w` bits of `x` via `x &&& ~~~mask` (the `shift = 0` specialization). -/
+theorem land_lnot_mask_toNat {x : UInt256} {m w : Nat}
+    (hm : m + 1 = 2 ^ w) (hw : w ≤ 256) :
+    (UInt256.land x (UInt256.lnot (UInt256.ofNat m))).toNat = x.toNat / 2 ^ w * 2 ^ w := by
+  have h0 : (UInt256.ofNat 0).toNat = 0 := by decide
+  have h := land_lnot_shiftLeft_mask_toNat (x := x) (shift := UInt256.ofNat 0) hm (by rw [h0]; omega)
+  rw [shiftLeft_zero, h0, Nat.pow_zero, Nat.div_one, Nat.mul_one] at h
+  have hdm := Nat.div_add_mod x.toNat (2 ^ w)
+  rw [Nat.mul_comm] at hdm
+  omega
+
+/-- Replacing the low `w` bits of `x` with `v < 2ʷ` via `(x &&& ~~~mask) ||| v`. -/
+theorem lor_land_lnot_mask_toNat {x v : UInt256} {m w : Nat}
+    (hm : m + 1 = 2 ^ w) (hw : w ≤ 256) (hv : v.toNat < 2 ^ w) :
+    (UInt256.lor (UInt256.land x (UInt256.lnot (UInt256.ofNat m))) v).toNat =
+      x.toNat / 2 ^ w * 2 ^ w + v.toNat := by
+  rw [lor_toNat, land_lnot_mask_toNat hm hw, nat_mul_two_pow_or_eq_add _ hv]
+
+/-- Replacing a `w`-bit field at bit offset `shift` with `v < 2ʷ`:
+`((x &&& ~~~(mask <<< shift)) ||| (v <<< shift)).toNat`. -/
+theorem bitfield_insert_toNat {x shift v : UInt256} {m w : Nat}
+    (hm : m + 1 = 2 ^ w) (hsw : shift.toNat + w ≤ 256) (hv : v.toNat < 2 ^ w) :
+    (UInt256.lor
+      (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m) shift)))
+      (UInt256.shiftLeft v shift)).toNat =
+      x.toNat - x.toNat / 2 ^ shift.toNat % 2 ^ w * 2 ^ shift.toNat +
+        v.toNat * 2 ^ shift.toNat := by
+  have hv_lt := shifted_field_lt hsw hv
+  rw [lor_toNat, nat_or_eq_add_of_disjoint, land_lnot_shiftLeft_mask_toNat hm hsw,
+    shiftLeft_toNat_of_lt hv_lt]
+  intro i ⟨h1, h2⟩
+  rw [testBit_land_lnot_shiftLeft_mask hm hsw] at h1
+  rw [shiftLeft_toNat_of_lt hv_lt, ← Nat.shiftLeft_eq, Nat.testBit_shiftLeft] at h2
+  rw [Bool.and_eq_true, decide_eq_true_eq] at h2
+  have hlt : i - shift.toNat < w := by
+    apply Nat.lt_of_not_ge
+    intro hge
+    have hz := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hv
+      (Nat.pow_le_pow_right (by decide) hge))
+    exact Bool.false_ne_true (hz.symm.trans h2.2)
+  have hin : shift.toNat ≤ i ∧ i < shift.toNat + w := ⟨h2.1, by omega⟩
+  rw [ite_eq_left hin] at h1
+  cases h1
+
+/-- Extracting a bit field immediately after inserting `v < 2ʷ` into the same slot returns `v`. -/
+theorem bitfield_extract_insert_self {x shift v : UInt256} {m w : Nat}
+    (hm : m + 1 = 2 ^ w) (hsw : shift.toNat + w ≤ 256) (hv : v.toNat < 2 ^ w) :
+    (UInt256.land
+      (UInt256.shiftRight
+        (UInt256.lor
+          (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m) shift)))
+          (UInt256.shiftLeft v shift))
+        shift)
+      (UInt256.ofNat m)).toNat = v.toNat := by
+  rw [shiftRight_land_mask_toNat hm]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_mod_two_pow, ← Nat.shiftRight_eq_div_pow, Nat.testBit_shiftRight,
+    testBit_bitfield_insert hm hsw hv]
+  by_cases hi : i < w
+  · have h1 : decide (i < w) = true := decide_eq_true hi
+    have hin : shift.toNat ≤ shift.toNat + i ∧ shift.toNat + i < shift.toNat + w := by omega
+    simp [h1, hin]
+  · have h1 : decide (i < w) = false := decide_eq_false hi
+    have hv0 : v.toNat.testBit i = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hv
+        (Nat.pow_le_pow_right (by decide) (by omega)))
+    simp [h1, hv0]
+
+/-- Extracting a bit field at `[s₂, s₂ + w₂)` after inserting into a disjoint field
+`[s₁, s₁ + w₁)` returns the original field from `x`. -/
+theorem bitfield_extract_insert_disjoint {x s₁ s₂ v : UInt256} {m₁ w₁ m₂ w₂ : Nat}
+    (hm₁ : m₁ + 1 = 2 ^ w₁) (hm₂ : m₂ + 1 = 2 ^ w₂)
+    (hsw₁ : s₁.toNat + w₁ ≤ 256) (hv : v.toNat < 2 ^ w₁)
+    (hdisj : s₁.toNat + w₁ ≤ s₂.toNat ∨ s₂.toNat + w₂ ≤ s₁.toNat) :
+    (UInt256.land
+      (UInt256.shiftRight
+        (UInt256.lor
+          (UInt256.land x (UInt256.lnot (UInt256.shiftLeft (UInt256.ofNat m₁) s₁)))
+          (UInt256.shiftLeft v s₁))
+        s₂)
+      (UInt256.ofNat m₂)).toNat = x.toNat / 2 ^ s₂.toNat % 2 ^ w₂ := by
+  rw [shiftRight_land_mask_toNat hm₂]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow,
+    ← Nat.shiftRight_eq_div_pow, ← Nat.shiftRight_eq_div_pow,
+    Nat.testBit_shiftRight, Nat.testBit_shiftRight,
+    testBit_bitfield_insert hm₁ hsw₁ hv]
+  by_cases hi : i < w₂
+  · have h1 : decide (i < w₂) = true := decide_eq_true hi
+    have hnot : ¬ (s₁.toNat ≤ s₂.toNat + i ∧ s₂.toNat + i < s₁.toNat + w₁) := by omega
+    simp [h1, hnot]
+  · have h1 : decide (i < w₂) = false := decide_eq_false hi
+    simp [h1]
 
 end EvmYul.UInt256
