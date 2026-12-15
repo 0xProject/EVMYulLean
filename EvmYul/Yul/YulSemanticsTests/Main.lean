@@ -1611,6 +1611,62 @@ def forLoopControlFlowTest : Bool :=
     | _ => false
   breakOk && leaveOk
 
+/-- `for` loops with a nonempty initializer execute `pre` once in a scope visible to `cond`,
+`post`, and `body`, and honor early `leave` and `revert` inside `pre` before `cond`/`body`/`post`. -/
+def forLoopInitTest : Bool :=
+  let fSum : FunctionDefinition := <f
+    function sumInit() -> acc {
+      for { let i := 0 } lt(i, 5) { i := add(i, 1) } {
+        acc := add(acc, i)
+      }
+    }
+  >
+  let fFailCond : FunctionDefinition := <f
+    function failCond() -> c {
+      revert(0, 1)
+    }
+  >
+  let fLeavePre : FunctionDefinition := <f
+    function leavePre() -> acc {
+      for { acc := 77 leave } failCond() { revert(0, 3) } {
+        revert(0, 2)
+      }
+      acc := 123
+    }
+  >
+  let fRevertPre : FunctionDefinition := <f
+    function revertPre() -> acc {
+      for { mstore(0, 55) revert(0, 32) } failCond() { revert(0, 3) } {
+        revert(0, 2)
+      }
+      acc := 123
+    }
+  >
+  let funcs : Std.TreeMap YulFunctionName FunctionDefinition compare :=
+    (∅ : Std.TreeMap YulFunctionName FunctionDefinition compare)
+      |>.insert "sumInit" fSum
+      |>.insert "failCond" fFailCond
+      |>.insert "leavePre" fLeavePre
+      |>.insert "revertPre" fRevertPre
+  let code : YulContract := { dispatcher := <s { } >, functions := funcs }
+  let base := stateEg₁.toSharedState
+  let owner := base.executionEnv.codeOwner
+  let acct : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let sh := { base with accountMap := base.accountMap.insert owner acct }
+  let sumOk :=
+    match call 200 [] (.some "sumInit") .none (.Ok sh ∅) with
+    | .ok (_, [res]) => res == ⟨10⟩
+    | _ => false
+  let leavePreOk :=
+    match call 200 [] (.some "leavePre") .none (.Ok sh ∅) with
+    | .ok (_, [res]) => res == ⟨77⟩
+    | _ => false
+  let revertPreOk :=
+    match call 200 [] (.some "revertPre") .none (.Ok sh ∅) with
+    | .error (.Revert data) => data == (⟨55⟩ : UInt256).toByteArray
+    | _ => false
+  sumOk && leavePreOk && revertPreOk
+
 /-- A `switch` without a `default` branch falls through unchanged when no case matches. -/
 def defaultlessSwitchFallthroughTest : Bool :=
   let prog : Stmt := <s {
@@ -1738,6 +1794,12 @@ def precompileStaticCallTest : Bool :=
 #guard WellScoped (<s { let i := 0 for { } lt(i, 3) { i := add(i, 1) } { if eq(i, 1) { continue } break } } >)
 #guard ¬ WellScoped (<s { leave } >)
 #guard (<f function okLeave(x) -> r { r := x leave } >).WellScoped
+#guard WellScoped (<s { let acc := 0 for { let i := 0 } lt(i, 5) { i := add(i, 1) } { acc := add(acc, i) } let i := 5 acc := add(acc, i) } >)
+#guard ¬ WellScoped (<s { let i := 0 for { let i := 1 } lt(i, 5) { i := add(i, 1) } { } } >)
+#guard ¬ WellScoped (<s { for { } 1 { } { for { break } 1 { } { } } } >)
+#guard ¬ WellScoped (<s { for { } 1 { } { for { continue } 1 { } { } } } >)
+#guard (<f function okInitLeave() -> r { for { r := 7 leave } 1 { } { } } >).WellScoped
+#guard ¬ WellScoped (<s { for { leave } 1 { } { } } >)
 
 end Yul
 
@@ -1782,6 +1844,7 @@ def main : IO UInt32 := do
     ("lookupMemoryHighActiveWordsTest", lookupMemoryHighActiveWordsTest),
     ("leaveUnassignedReturnTest", leaveUnassignedReturnTest),
     ("forLoopControlFlowTest", forLoopControlFlowTest),
+    ("forLoopInitTest", forLoopInitTest),
     ("defaultlessSwitchFallthroughTest", defaultlessSwitchFallthroughTest),
     ("selfdestructEip6780Test", selfdestructEip6780Test),
     ("precompileStaticCallTest", precompileStaticCallTest)

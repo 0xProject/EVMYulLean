@@ -39,15 +39,13 @@ mutual
     | Var : Identifier → Expr
     | Lit : Literal → Expr
 
-  -- | The loop constructor 'Stmt.For' has no initialiser because of
-  -- https://docs.soliditylang.org/en/latest/internals/optimizer.html#forloopinitrewriter
   inductive Stmt where
     | Block : List Stmt → Stmt
     | Let : List Identifier → Option Expr → Stmt
     | Assign : List Identifier → Expr → Stmt
     | ExprStmtCall : Expr → Stmt
     | Switch : Expr → List (Literal × List Stmt) → List Stmt → Stmt
-    | For : Expr → List Stmt → List Stmt → Stmt
+    | For : List Stmt → Expr → List Stmt → List Stmt → Stmt
     | If : Expr → List Stmt → Stmt
     | Continue : Stmt
     | Break : Stmt

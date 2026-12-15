@@ -1226,13 +1226,24 @@ theorem Exec.switch_cond_error {cond : Expr} {cases' : List (EvmYul.UInt256 × L
   refine ⟨fCond.succ, ?_, error_ne_outOfFuel hr⟩
   rw [Interpreter.exec_switch, hcond]
 
+/-- Desugars a `for` loop with a nonempty initializer `st :: sts` into a block executing
+`st :: sts` followed by the initializer-free loop. -/
+theorem Exec.for_init {st : Stmt} {sts : List Stmt} {cond : Expr} {post body : List Stmt}
+    {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
+    {r : Except Yul.Exception Yul.State}
+    (h : Exec (.Block (st :: sts ++ [.For [] cond post body])) code (.Ok shared store) r) :
+    Exec (.For (st :: sts) cond post body) code (.Ok shared store) r := by
+  obtain ⟨fuel, hrun, hr⟩ := h
+  exact ⟨fuel + 1,
+    (Interpreter.exec_for_init fuel st sts cond post body code shared store).trans hrun, hr⟩
+
 /-- Unfolds one `for` iteration at `(fuel + 2).succ` after `cond` evaluates to a nonzero word. -/
 private theorem exec_for_of_eval {cond : Expr} {post body : List Stmt}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
     {s₁ : Yul.State} {v : EvmYul.UInt256} {fuel : Nat}
     (hcond : Yul.eval fuel cond code (.Ok shared store) = .ok (s₁, v))
     (hv : v ≠ EvmYul.UInt256.ofNat 0) :
-    Yul.exec (fuel + 2).succ (.For cond post body) code (.Ok shared store) =
+    Yul.exec (fuel + 2).succ (.For [] cond post body) code (.Ok shared store) =
       match Yul.exec fuel (.Block body) code s₁ with
       | .error e => .error e
       | .ok s₂ =>
@@ -1245,7 +1256,7 @@ private theorem exec_for_of_eval {cond : Expr} {post body : List Stmt}
           match Yul.exec fuel (.Block post) code s₂.reviveJump with
           | .error e => .error e
           | .ok s₃ =>
-            match Yul.exec fuel (.For cond post body) code
+            match Yul.exec fuel (.For [] cond post body) code
                 (s₃.overwrite? (.Ok shared store)) with
             | .error e => .error e
             | .ok s₅ => .ok (s₅.overwrite? (.Ok shared store)) := by
@@ -1259,7 +1270,7 @@ private theorem exec_for_of_eval {cond : Expr} {post body : List Stmt}
 theorem Exec.for_cond_error {cond : Expr} {post body : List Stmt} {code : Option YulContract}
     {shared : EvmYul.SharedState .Yul} {store : VarStore} {e : Yul.Exception}
     (hcond : Eval cond code (.Ok shared store) (.error e)) :
-    Exec (.For cond post body) code (.Ok shared store) (.error e) := by
+    Exec (.For [] cond post body) code (.Ok shared store) (.error e) := by
   obtain ⟨fCond, hcond, hr⟩ := hcond
   refine ⟨(fCond + 2).succ, ?_, error_ne_outOfFuel hr⟩
   rw [Interpreter.exec_for, Interpreter.loop_step]
@@ -1270,7 +1281,7 @@ theorem Exec.for_cond_error {cond : Expr} {post body : List Stmt} {code : Option
 theorem Exec.for_exit {cond : Expr} {post body : List Stmt} {code : Option YulContract}
     {shared : EvmYul.SharedState .Yul} {store : VarStore} {s₁ : Yul.State}
     (hcond : Eval cond code (.Ok shared store) (.ok (s₁, EvmYul.UInt256.ofNat 0))) :
-    Exec (.For cond post body) code (.Ok shared store) (.ok s₁) := by
+    Exec (.For [] cond post body) code (.Ok shared store) (.ok s₁) := by
   obtain ⟨fCond, hcond, -⟩ := hcond
   refine ⟨(fCond + 2).succ, ?_, by simp⟩
   rw [Interpreter.exec_for, Interpreter.loop_step]
@@ -1284,7 +1295,7 @@ theorem Exec.for_body_error {cond : Expr} {post body : List Stmt} {code : Option
     {v : EvmYul.UInt256} {e : Yul.Exception}
     (hcond : Eval cond code (.Ok shared store) (.ok (s₁, v)))
     (hv : v ≠ EvmYul.UInt256.ofNat 0) (hbody : Exec (.Block body) code s₁ (.error e)) :
-    Exec (.For cond post body) code (.Ok shared store) (.error e) := by
+    Exec (.For [] cond post body) code (.Ok shared store) (.error e) := by
   obtain ⟨fCond, hcond, hrCond⟩ := hcond
   obtain ⟨fBody, hbody, hr⟩ := hbody
   refine ⟨(max fCond fBody + 2).succ, ?_, hr⟩
@@ -1298,7 +1309,7 @@ theorem Exec.for_break {cond : Expr} {post body : List Stmt} {code : Option YulC
     (hcond : Eval cond code (.Ok shared store) (.ok (s₁, v)))
     (hv : v ≠ EvmYul.UInt256.ofNat 0)
     (hbody : Exec (.Block body) code s₁ (.ok (.Checkpoint (.Break shB stB)))) :
-    Exec (.For cond post body) code (.Ok shared store) (.ok (.Ok shB stB)) := by
+    Exec (.For [] cond post body) code (.Ok shared store) (.ok (.Ok shB stB)) := by
   obtain ⟨fCond, hcond, hrCond⟩ := hcond
   obtain ⟨fBody, hbody, hrBody⟩ := hbody
   refine ⟨(max fCond fBody + 2).succ, ?_, by simp⟩
@@ -1314,7 +1325,7 @@ theorem Exec.for_leave {cond : Expr} {post body : List Stmt} {code : Option YulC
     (hcond : Eval cond code (.Ok shared store) (.ok (s₁, v)))
     (hv : v ≠ EvmYul.UInt256.ofNat 0)
     (hbody : Exec (.Block body) code s₁ (.ok (.Checkpoint (.Leave shL stL)))) :
-    Exec (.For cond post body) code (.Ok shared store) (.ok (.Checkpoint (.Leave shL stL))) := by
+    Exec (.For [] cond post body) code (.Ok shared store) (.ok (.Checkpoint (.Leave shL stL))) := by
   obtain ⟨fCond, hcond, hrCond⟩ := hcond
   obtain ⟨fBody, hbody, hrBody⟩ := hbody
   refine ⟨(max fCond fBody + 2).succ, ?_, by simp⟩
@@ -1329,7 +1340,7 @@ private theorem Exec.for_post_error_aux {cond : Expr} {post body : List Stmt}
     (hv : v ≠ EvmYul.UInt256.ofNat 0) (hbody : Exec (.Block body) code s₁ (.ok s₂))
     (hs₂ : (∃ sh st, s₂ = .Ok sh st) ∨ (∃ sh st, s₂ = .Checkpoint (.Continue sh st)))
     (hpost : Exec (.Block post) code s₂.reviveJump (.error e)) :
-    Exec (.For cond post body) code (.Ok shared store) (.error e) := by
+    Exec (.For [] cond post body) code (.Ok shared store) (.error e) := by
   obtain ⟨fCond, hcond, hrCond⟩ := hcond
   obtain ⟨fBody, hbody, hrBody⟩ := hbody
   obtain ⟨fPost, hpost, hr⟩ := hpost
@@ -1348,7 +1359,7 @@ theorem Exec.for_post_error_ok {cond : Expr} {post body : List Stmt} {code : Opt
     (hv : v ≠ EvmYul.UInt256.ofNat 0)
     (hbody : Exec (.Block body) code s₁ (.ok (.Ok sh₂ st₂)))
     (hpost : Exec (.Block post) code (.Ok sh₂ st₂) (.error e)) :
-    Exec (.For cond post body) code (.Ok shared store) (.error e) :=
+    Exec (.For [] cond post body) code (.Ok shared store) (.error e) :=
   Exec.for_post_error_aux hcond hv hbody (.inl ⟨sh₂, st₂, rfl⟩) hpost
 
 /-- Propagates an error from the `post` block of a `for` loop after the body ends with
@@ -1361,7 +1372,7 @@ theorem Exec.for_post_error_continue {cond : Expr} {post body : List Stmt}
     (hv : v ≠ EvmYul.UInt256.ofNat 0)
     (hbody : Exec (.Block body) code s₁ (.ok (.Checkpoint (.Continue sh₂ st₂))))
     (hpost : Exec (.Block post) code (.Ok sh₂ st₂) (.error e)) :
-    Exec (.For cond post body) code (.Ok shared store) (.error e) :=
+    Exec (.For [] cond post body) code (.Ok shared store) (.error e) :=
   Exec.for_post_error_aux hcond hv hbody (.inr ⟨sh₂, st₂, rfl⟩) hpost
 
 private theorem Exec.for_step_aux {cond : Expr} {post body : List Stmt}
@@ -1371,8 +1382,8 @@ private theorem Exec.for_step_aux {cond : Expr} {post body : List Stmt}
     (hv : v ≠ EvmYul.UInt256.ofNat 0) (hbody : Exec (.Block body) code s₁ (.ok s₂))
     (hs₂ : (∃ sh st, s₂ = .Ok sh st) ∨ (∃ sh st, s₂ = .Checkpoint (.Continue sh st)))
     (hpost : Exec (.Block post) code s₂.reviveJump (.ok s₃))
-    (hnext : Exec (.For cond post body) code s₃ r) :
-    Exec (.For cond post body) code (.Ok shared store) r := by
+    (hnext : Exec (.For [] cond post body) code s₃ r) :
+    Exec (.For [] cond post body) code (.Ok shared store) r := by
   obtain ⟨fCond, hcond, hrCond⟩ := hcond
   obtain ⟨fBody, hbody, hrBody⟩ := hbody
   obtain ⟨fPost, hpost, hrPost⟩ := hpost
@@ -1396,8 +1407,8 @@ theorem Exec.for_step_ok {cond : Expr} {post body : List Stmt} {code : Option Yu
     (hv : v ≠ EvmYul.UInt256.ofNat 0)
     (hbody : Exec (.Block body) code s₁ (.ok (.Ok sh₂ st₂)))
     (hpost : Exec (.Block post) code (.Ok sh₂ st₂) (.ok s₃))
-    (hnext : Exec (.For cond post body) code s₃ r) :
-    Exec (.For cond post body) code (.Ok shared store) r :=
+    (hnext : Exec (.For [] cond post body) code s₃ r) :
+    Exec (.For [] cond post body) code (.Ok shared store) r :=
   Exec.for_step_aux hcond hv hbody (.inl ⟨sh₂, st₂, rfl⟩) hpost hnext
 
 /-- Composes one iteration of a `for` loop whose body ends with `continue`, followed by `post`
@@ -1410,8 +1421,8 @@ theorem Exec.for_step_continue {cond : Expr} {post body : List Stmt} {code : Opt
     (hv : v ≠ EvmYul.UInt256.ofNat 0)
     (hbody : Exec (.Block body) code s₁ (.ok (.Checkpoint (.Continue sh₂ st₂))))
     (hpost : Exec (.Block post) code (.Ok sh₂ st₂) (.ok s₃))
-    (hnext : Exec (.For cond post body) code s₃ r) :
-    Exec (.For cond post body) code (.Ok shared store) r :=
+    (hnext : Exec (.For [] cond post body) code s₃ r) :
+    Exec (.For [] cond post body) code (.Ok shared store) r :=
   Exec.for_step_aux hcond hv hbody (.inr ⟨sh₂, st₂, rfl⟩) hpost hnext
 
 end Rules

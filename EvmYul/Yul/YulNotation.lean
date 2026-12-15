@@ -343,12 +343,10 @@ partial def translateStmt (stmt : TSyntax `stmt) : TermElabM Term :=
   -- For
   | `(stmt| for $pre:yul_block $cond:expr $post:yul_block $body:yul_block) => do
     let pre' ← translateBlock pre
-    unless pre'.isEmpty do
-      throwError "Yul for-loop prelude must be empty"
     let cond' ← translateExpr cond
     let post' ← translateBlock post
     let body' ← translateBlock body
-    `(Stmt.For $cond' [$post',*] [$body',*])
+    `(Stmt.For [$pre',*] $cond' [$post',*] [$body',*])
 
   -- Break
   | `(stmt| break) => `(Stmt.Break)
@@ -452,7 +450,7 @@ example : <ss {
   let c
 } > = [<s let a>, <s let b>, <s let c>] := rfl
 
-example : <s for {} 0 {} {} > = Stmt.For (.Lit ⟨0⟩) [] [] := by rfl
+example : <s for {} 0 {} {} > = Stmt.For [] (.Lit ⟨0⟩) [] [] := by rfl
 
 example : <<
   add(1, 1)
@@ -463,7 +461,15 @@ example : <s
   {
     result := mul(result, base)
   }
-> = Stmt.For <<lt(i, exponent)>> [<s i := add(i, 1)>]
+> = Stmt.For [] <<lt(i, exponent)>> [<s i := add(i, 1)>]
+      [<s result := mul(result, base)>] := rfl
+
+example : <s
+  for { let i := 0 } lt(i, exponent) { i := add(i, 1) }
+  {
+    result := mul(result, base)
+  }
+> = Stmt.For [<s let i := 0>] <<lt(i, exponent)>> [<s i := add(i, 1)>]
       [<s result := mul(result, base)>] := rfl
 
 def sort2 : FunctionDefinition := <f

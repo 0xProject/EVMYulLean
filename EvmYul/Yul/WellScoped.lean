@@ -63,14 +63,17 @@ def checkStmt (sc : Scope) (ctx : ScopeCtx) (st : Stmt) : Option Scope :=
       | _, _ => none
     else
       none
-  | .For cond post body =>
-    if exprScoped sc cond then
-      match checkBlock sc { ctx with inLoop := false } post,
-            checkBlock sc { ctx with inLoop := true } body with
-      | some _, some _ => some sc
-      | _, _ => none
-    else
-      none
+  | .For pre cond post body =>
+    match checkBlock sc { ctx with inLoop := false } pre with
+    | none => none
+    | some sc₁ =>
+      if exprScoped sc₁ cond then
+        match checkBlock sc₁ { ctx with inLoop := false } post,
+              checkBlock sc₁ { ctx with inLoop := true } body with
+        | some _, some _ => some sc
+        | _, _ => none
+      else
+        none
   | .If cond body =>
     if exprScoped sc cond then
       (checkBlock sc ctx body).map fun _ => sc
@@ -212,15 +215,19 @@ theorem checkStmt_eq_append {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
       subst h
       exact ⟨rfl, fun _ hm => False.elim (List.not_mem_nil hm), List.nodup_nil⟩
     · cases h
-  | For cond post body =>
+  | For pre cond post body =>
     simp only [checkStmt] at h
-    split at h
-    · cases hp : checkBlock sc { ctx with inLoop := false } post <;>
-        cases hb : checkBlock sc { ctx with inLoop := true } body <;>
-        simp [hp, hb] at h
-      subst h
-      exact ⟨rfl, fun _ hm => False.elim (List.not_mem_nil hm), List.nodup_nil⟩
-    · cases h
+    cases hpre : checkBlock sc { ctx with inLoop := false } pre with
+    | none => simp [hpre] at h
+    | some sc₁ =>
+      simp only [hpre] at h
+      split at h
+      · cases hp : checkBlock sc₁ { ctx with inLoop := false } post <;>
+          cases hb : checkBlock sc₁ { ctx with inLoop := true } body <;>
+          simp [hp, hb] at h
+        subst h
+        exact ⟨rfl, fun _ hm => False.elim (List.not_mem_nil hm), List.nodup_nil⟩
+      · cases h
   | If cond body =>
     simp only [checkStmt] at h
     split at h
@@ -288,6 +295,104 @@ theorem checkCases_mem {sc : Scope} {ctx : ScopeCtx}
       cases hMem with
       | head => exact ⟨sc₀, hb⟩
       | tail _ hMem' => exact ih hCases hMem'
+
+mutual
+theorem checkStmt_mono_inLoop {sc sc' : Scope} {ctx : ScopeCtx} {st : Stmt}
+    (h : checkStmt sc { ctx with inLoop := false } st = some sc') :
+    checkStmt sc ctx st = some sc' := by
+  cases st with
+  | Block sts =>
+    simp only [checkStmt] at h ⊢
+    cases hb : checkBlock sc { ctx with inLoop := false } sts with
+    | none => simp [hb] at h
+    | some scb =>
+      simp only [hb, Option.map, Option.some.injEq] at h
+      rw [checkBlock_mono_inLoop hb]
+      exact congrArg some h
+  | Let vars exprOpt =>
+    cases exprOpt <;> simpa only [checkStmt] using h
+  | Assign vars e => simpa only [checkStmt] using h
+  | ExprStmtCall e => simpa only [checkStmt] using h
+  | Switch cond cases' dflt =>
+    simp only [checkStmt] at h ⊢
+    by_cases hc : exprScoped sc cond = true
+    · simp only [hc, ↓reduceIte] at h ⊢
+      rcases hcs : checkCases sc { ctx with inLoop := false } cases' with _ | ⟨⟩ <;>
+        cases hd : checkBlock sc { ctx with inLoop := false } dflt <;>
+        simp [hcs, hd] at h
+      rw [checkCases_mono_inLoop hcs, checkBlock_mono_inLoop hd]
+      exact congrArg some h
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+      cases h
+  | For pre cond post body =>
+    simpa only [checkStmt] using h
+  | If cond body =>
+    simp only [checkStmt] at h ⊢
+    by_cases hc : exprScoped sc cond = true
+    · simp only [hc, ↓reduceIte] at h ⊢
+      cases hb : checkBlock sc { ctx with inLoop := false } body with
+      | none => simp [hb] at h
+      | some scb =>
+        simp only [hb, Option.map, Option.some.injEq] at h
+        rw [checkBlock_mono_inLoop hb]
+        exact congrArg some h
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+      cases h
+  | Continue => simp [checkStmt] at h
+  | Break => simp [checkStmt] at h
+  | Leave => simpa only [checkStmt] using h
+termination_by sizeOf st
+
+theorem checkBlock_mono_inLoop {sc sc' : Scope} {ctx : ScopeCtx} {sts : List Stmt}
+    (h : checkBlock sc { ctx with inLoop := false } sts = some sc') :
+    checkBlock sc ctx sts = some sc' := by
+  cases sts with
+  | nil => simpa only [checkBlock] using h
+  | cons st rest =>
+    simp only [checkBlock] at h ⊢
+    cases hst : checkStmt sc { ctx with inLoop := false } st with
+    | none => simp [hst] at h
+    | some sc₁ =>
+      simp only [hst] at h
+      rw [checkStmt_mono_inLoop hst]
+      exact checkBlock_mono_inLoop h
+termination_by sizeOf sts
+
+theorem checkCases_mono_inLoop {sc : Scope} {ctx : ScopeCtx}
+    {cases' : List (Literal × List Stmt)}
+    (h : checkCases sc { ctx with inLoop := false } cases' = some ()) :
+    checkCases sc ctx cases' = some () := by
+  cases cases' with
+  | nil => simp only [checkCases]
+  | cons p rest =>
+    cases p with
+    | mk v body =>
+      simp only [checkCases] at h ⊢
+      cases hb : checkBlock sc { ctx with inLoop := false } body with
+      | none => simp [hb] at h
+      | some scb =>
+        simp only [hb] at h
+        rw [checkBlock_mono_inLoop hb]
+        exact checkCases_mono_inLoop h
+termination_by sizeOf cases'
+end
+
+theorem checkBlock_append {sc sc₁ sc₂ : Scope} {ctx : ScopeCtx} {sts₁ sts₂ : List Stmt}
+    (h₁ : checkBlock sc ctx sts₁ = some sc₁)
+    (h₂ : checkBlock sc₁ ctx sts₂ = some sc₂) :
+    checkBlock sc ctx (sts₁ ++ sts₂) = some sc₂ := by
+  induction sts₁ generalizing sc with
+  | nil =>
+    simp only [checkBlock, Option.some.injEq] at h₁
+    subst h₁
+    exact h₂
+  | cons st rest ih =>
+    simp only [checkBlock, List.cons_append] at h₁ ⊢
+    cases hst : checkStmt sc ctx st with
+    | none => simp [hst] at h₁
+    | some sc' =>
+      simp only [hst] at h₁
+      exact ih h₁
 
 theorem treeMap_foldl_and_get? {α β : Type} {cmp : α → α → Ordering}
     [Std.TransCmp cmp] [Std.LawfulEqCmp cmp]

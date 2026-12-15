@@ -443,7 +443,9 @@ def primCall (fuel : Nat) (s₀ : State) (prim : Operation .Yul) (args : List Li
         -- A `Break` or `Continue` in the pre or post is a compiler error,
         -- so we assume it can't happen and don't modify the state in these
         -- cases. (https://docs.soliditylang.org/en/v0.8.23/yul.html#loops)
-        | .For cond post body => (loop fuel' cond post body codeOverride s)
+        | .For [] cond post body => loop fuel' cond post body codeOverride s
+        | .For (st :: sts) cond post body =>
+          exec fuel' (.Block (st :: sts ++ [.For [] cond post body])) codeOverride s
         | .Continue => .ok (🔁 s)
         | .Break => .ok (💔 s)
         | .Leave => .ok (🚪 s)
@@ -475,7 +477,7 @@ def primCall (fuel : Nat) (s₀ : State) (prim : Operation .Yul) (args : List Li
                     | .error e => .error e
                     | .ok s₃ =>
                       let s₄ := s₃✏️⟦s⟧?
-                      match exec fuel' (.For cond post body) codeOverride s₄ with
+                      match exec fuel' (.For [] cond post body) codeOverride s₄ with
                       | .error e => .error e
                       | .ok s₅ =>
                         let s₆ := s₅✏️⟦s⟧?

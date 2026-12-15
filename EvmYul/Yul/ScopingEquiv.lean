@@ -279,7 +279,9 @@ def execStrict (fuel : Nat) (stmt : Stmt) (codeOverride : Option YulContract) (s
         match selectSwitchCase condVal cases' with
         | .some stmts => execStrict fuel' (.Block stmts) codeOverride s₁
         | .none => execStrict fuel' (.Block default') codeOverride s₁
-    | .For cond post body => loopStrict fuel' cond post body codeOverride s
+    | .For [] cond post body => loopStrict fuel' cond post body codeOverride s
+    | .For (st :: sts) cond post body =>
+      execStrict fuel' (.Block (st :: sts ++ [.For [] cond post body])) codeOverride s
     | .Continue => .ok (🔁 s)
     | .Break => .ok (💔 s)
     | .Leave => .ok (🚪 s)
@@ -310,7 +312,7 @@ def loopStrict (fuel : Nat) (cond : Expr) (post body : List Stmt)
             | .error e => .error e
             | .ok s₃ =>
               let s₄ := s₃ ✏️⟦s⟧?
-              match execStrict fuel' (.For cond post body) codeOverride s₄ with
+              match execStrict fuel' (.For [] cond post body) codeOverride s₄ with
               | .error e => .error e
               | .ok s₅ => .ok (s₅ ✏️⟦s⟧?)
 termination_by 2 * fuel
@@ -1496,7 +1498,7 @@ private structure FuelEquiv (fuel : Nat) : Prop where
     StmtResAgreesOn sc' (Yul.exec fuel st codeOverride s₁) (execStrict fuel st codeOverride s₂)
   loop : ∀ {sc : Scope} {ctx : ScopeCtx} {cond : Expr} {post body : List Stmt}
       {codeOverride : Option YulContract} {s₁ s₂ : State},
-    checkStmt sc ctx (.For cond post body) = some sc → CodeOverrideWellScoped codeOverride →
+    checkStmt sc ctx (.For [] cond post body) = some sc → CodeOverrideWellScoped codeOverride →
     StoreAgreesOn sc s₁ s₂ → IsOk s₁ → StateAccountsWellScoped s₁ →
     StmtResAgreesOn sc (Yul.loop fuel cond post body codeOverride s₁)
       (loopStrict fuel cond post body codeOverride s₂)
@@ -2304,10 +2306,36 @@ private theorem exec_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
                       exact (ih fuel' (Nat.lt_succ_self fuel')).exec
                         hBlk hOv hAg' hNof' (Or.inl hOk') hAcc'
           · cases hChk
-        | For cond post body =>
+        | For pre cond post body =>
           have hScEq : sc' = sc := (checkStmt_eq_append hChk).1
-          subst hScEq
-          exact (ih fuel' (Nat.lt_succ_self fuel')).loop hChk hOv ⟨rfl, hvAg⟩ trivial hAcc
+          subst sc'
+          cases pre with
+          | nil =>
+            exact (ih fuel' (Nat.lt_succ_self fuel')).loop hChk hOv ⟨rfl, hvAg⟩ trivial hAcc
+          | cons st sts =>
+            have hChkParts := hChk
+            simp only [checkStmt] at hChkParts
+            cases hPre : checkBlock sc { ctx with inLoop := false } (st :: sts) with
+            | none => simp [hPre] at hChkParts
+            | some sc₁ =>
+              simp only [hPre] at hChkParts
+              split at hChkParts
+              · rename_i hCond
+                cases hPost : checkBlock sc₁ { ctx with inLoop := false } post <;>
+                  cases hBody : checkBlock sc₁ { ctx with inLoop := true } body <;>
+                  simp [hPost, hBody] at hChkParts
+                have hFor : checkStmt sc₁ ctx (.For [] cond post body) = some sc₁ := by
+                  simp only [checkStmt, checkBlock, hCond, ↓reduceIte, hPost, hBody]
+                have hPreCtx : checkBlock sc ctx (st :: sts) = some sc₁ :=
+                  checkBlock_mono_inLoop hPre
+                have hTail : checkBlock sc₁ ctx [.For [] cond post body] = some sc₁ := by
+                  simp only [checkBlock, hFor]
+                have hBlk :
+                    checkStmt sc ctx (.Block (st :: sts ++ [.For [] cond post body])) = some sc := by
+                  simp only [checkStmt, checkBlock_append hPreCtx hTail, Option.map]
+                exact (ih fuel' (Nat.lt_succ_self fuel')).exec
+                  hBlk hOv ⟨rfl, hvAg⟩ trivial (Or.inl trivial) hAcc
+              · cases hChkParts
         | Continue =>
           have hScEq : sc' = sc := (checkStmt_eq_append hChk).1
           subst hScEq
@@ -2324,7 +2352,7 @@ private theorem exec_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
 private theorem loop_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
     {sc : Scope} {ctx : ScopeCtx} {cond : Expr} {post body : List Stmt}
     {codeOverride : Option YulContract} {s₁ s₂ : State}
-    (hChk : checkStmt sc ctx (.For cond post body) = some sc)
+    (hChk : checkStmt sc ctx (.For [] cond post body) = some sc)
     (hOv : CodeOverrideWellScoped codeOverride)
     (hAg : StoreAgreesOn sc s₁ s₂) (hOk : IsOk s₁) (hAcc : StateAccountsWellScoped s₁) :
     StmtResAgreesOn sc (Yul.loop fuel cond post body codeOverride s₁)
@@ -2346,7 +2374,7 @@ private theorem loop_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
         | Ok sh₂ st₂ =>
           obtain ⟨rfl, hvAg⟩ := hAg
           have hChkParts := hChk
-          simp only [checkStmt] at hChkParts
+          simp only [checkStmt, checkBlock] at hChkParts
           split at hChkParts
           · rename_i he
             cases hPost : checkBlock sc { ctx with inLoop := false } post with
@@ -2407,14 +2435,14 @@ private theorem loop_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
                                 (match Yul.exec fuel' (.Block post) codeOverride (.Ok sh₂ m₁) with
                                  | .error e => .error e
                                  | .ok s₃ =>
-                                   match Yul.exec fuel' (.For cond post body) codeOverride
+                                   match Yul.exec fuel' (.For [] cond post body) codeOverride
                                        (s₃ ✏️⟦.Ok sh st₁⟧?) with
                                    | .error e => .error e
                                    | .ok s₅ => .ok (s₅ ✏️⟦.Ok sh st₁⟧?))
                                 (match execStrict fuel' (.Block post) codeOverride (.Ok sh₂ m₂) with
                                  | .error e => .error e
                                  | .ok s₃ =>
-                                   match execStrict fuel' (.For cond post body) codeOverride
+                                   match execStrict fuel' (.For [] cond post body) codeOverride
                                        (s₃ ✏️⟦.Ok sh st₂⟧?) with
                                    | .error e => .error e
                                    | .ok s₅ => .ok (s₅ ✏️⟦.Ok sh st₂⟧?)) := by
@@ -2439,15 +2467,15 @@ private theorem loop_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
                                 dsimp only [State.overwrite?]
                                 have hIterRes := (ih fuel' (by omega)).exec
                                   hChk hOv hAg₃ hNof₃ (Or.inr rfl) hAcc₃
-                                cases hi₁ : Yul.exec fuel' (.For cond post body) codeOverride s₃f with
+                                cases hi₁ : Yul.exec fuel' (.For [] cond post body) codeOverride s₃f with
                                 | error e₁ =>
                                   rw [hi₁] at hIterRes
-                                  cases hi₂ : execStrict fuel' (.For cond post body) codeOverride s₃s with
+                                  cases hi₂ : execStrict fuel' (.For [] cond post body) codeOverride s₃s with
                                   | error e₂ => rw [hi₂] at hIterRes; exact hIterRes
                                   | ok _ => rw [hi₂] at hIterRes; exact False.elim hIterRes
                                 | ok s₅f =>
                                   rw [hi₁] at hIterRes
-                                  cases hi₂ : execStrict fuel' (.For cond post body) codeOverride s₃s with
+                                  cases hi₂ : execStrict fuel' (.For [] cond post body) codeOverride s₃s with
                                   | error _ => rw [hi₂] at hIterRes; exact False.elim hIterRes
                                   | ok s₅s =>
                                     rw [hi₂] at hIterRes
