@@ -1226,8 +1226,8 @@ theorem Exec.switch_cond_error {cond : Expr} {cases' : List (EvmYul.UInt256 × L
   refine ⟨fCond.succ, ?_, error_ne_outOfFuel hr⟩
   rw [Interpreter.exec_switch, hcond]
 
-/-- Desugars a `for` loop with a nonempty initializer `st :: sts` into a block executing
-`st :: sts` followed by the initializer-free loop. -/
+/-- A run of the block `st :: sts ++ [.For [] cond post body]` is a run of the loop
+`.For (st :: sts) cond post body` with the same result. -/
 theorem Exec.for_init {st : Stmt} {sts : List Stmt} {cond : Expr} {post body : List Stmt}
     {code : Option YulContract} {shared : EvmYul.SharedState .Yul} {store : VarStore}
     {r : Except Yul.Exception Yul.State}

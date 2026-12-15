@@ -45,6 +45,7 @@ mutual
     | Assign : List Identifier → Expr → Stmt
     | ExprStmtCall : Expr → Stmt
     | Switch : Expr → List (Literal × List Stmt) → List Stmt → Stmt
+    /-- `For init cond post body` is the loop `for { init } cond { post } { body }`. -/
     | For : List Stmt → Expr → List Stmt → List Stmt → Stmt
     | If : Expr → List Stmt → Stmt
     | Continue : Stmt

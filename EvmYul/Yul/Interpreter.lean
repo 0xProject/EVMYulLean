@@ -440,10 +440,12 @@ def primCall (fuel : Nat) (s₀ : State) (prim : Operation .Yul) (args : List Li
               | .some stmts => exec fuel' (.Block stmts) codeOverride s₁
               | .none => exec fuel' (.Block default') codeOverride s₁
 
-        -- A `Break` or `Continue` in the pre or post is a compiler error,
-        -- so we assume it can't happen and don't modify the state in these
-        -- cases. (https://docs.soliditylang.org/en/v0.8.23/yul.html#loops)
+        -- solc and `checkStmt` reject `break` and `continue` in the initializer and in the post
+        -- block. For such code this interpreter does not follow Yul: the jump passes out of this
+        -- loop and acts on the enclosing loop, or ends the call when no loop encloses it.
         | .For [] cond post body => loop fuel' cond post body codeOverride s
+        -- The Yul specification gives a loop with an initializer the meaning of this block
+        -- ("Scoping Rules", https://docs.soliditylang.org/en/latest/yul.html#scoping-rules).
         | .For (st :: sts) cond post body =>
           exec fuel' (.Block (st :: sts ++ [.For [] cond post body])) codeOverride s
         | .Continue => .ok (🔁 s)
