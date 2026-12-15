@@ -1747,8 +1747,8 @@ private def solcSumFromFunctions : List (String × FunctionDefinition) := [
   >)
 ]
 
-/-- The solc output for `sumFrom` returns `first + (first + 1) + ⋯ + (bound − 1)`, and 0 when
-`bound ≤ first`. -/
+/-- The solc output for `sumFrom` returns 0 when `bound ≤ first`. Otherwise, it returns
+`first + (first + 1) + ⋯ + (bound − 1)` if the sum fits in `uint256` and reverts if it overflows. -/
 def forLoopSolcOutputTest : Bool :=
   let funcs : Std.TreeMap YulFunctionName FunctionDefinition compare :=
     solcSumFromFunctions.foldl (fun m (name, f) => m.insert name f) ∅
