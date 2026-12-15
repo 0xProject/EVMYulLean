@@ -1,4 +1,5 @@
 import EvmYul.Yul.Interpreter
+import EvmYul.Yul.ScopingEquiv
 import EvmYul.Yul.WellScoped
 import EvmYul.Yul.YulNotation
 
@@ -1667,6 +1668,101 @@ def forLoopInitTest : Bool :=
     | _ => false
   sumOk && leavePreOk && revertPreOk
 
+/-- The six Yul functions that solc 0.8.34 emits with `--ir` for the Solidity function
+
+```solidity
+function sumFrom(uint256 first, uint256 bound) internal pure returns (uint256 r) {
+    for (uint256 i = first; i < bound; ++i) {
+        r += i;
+    }
+}
+```
+
+with the comments removed. The initializer of the loop declares the loop variable from a
+parameter. -/
+private def solcSumFromFunctions : List (String × FunctionDefinition) := [
+  ("cleanup_t_uint256", <f
+      function cleanup_t_uint256(value) -> cleaned {
+          cleaned := value
+      }
+  >),
+  ("zero_value_for_split_t_uint256", <f
+      function zero_value_for_split_t_uint256() -> ret {
+          ret := 0
+      }
+  >),
+  ("increment_wrapping_t_uint256", <f
+      function increment_wrapping_t_uint256(value) -> ret {
+          ret := cleanup_t_uint256(add(value, 1))
+      }
+  >),
+  ("panic_error_0x11", <f
+      function panic_error_0x11() {
+          mstore(0, 35408467139433450592217433187231851964531694900788300625387963629091585785856)
+          mstore(4, 0x11)
+          revert(0, 0x24)
+      }
+  >),
+  ("checked_add_t_uint256", <f
+      function checked_add_t_uint256(x, y) -> sum {
+          x := cleanup_t_uint256(x)
+          y := cleanup_t_uint256(y)
+          sum := add(x, y)
+
+          if gt(x, sum) { panic_error_0x11() }
+
+      }
+  >),
+  ("fun_sumFrom_27", <f
+      function fun_sumFrom_27(var_first_3, var_bound_5) -> var_r_8 {
+          let zero_t_uint256_4 := zero_value_for_split_t_uint256()
+          var_r_8 := zero_t_uint256_4
+
+          for {
+              let _5 := var_first_3
+              let expr_12 := _5
+              let var_i_11 := expr_12
+              } 1 {
+              let _7 := var_i_11
+              let _6 := increment_wrapping_t_uint256(_7)
+              var_i_11 := _6
+              let expr_18 := _6
+          }
+          {
+              let _8 := var_i_11
+              let expr_14 := _8
+              let _9 := var_bound_5
+              let expr_15 := _9
+              let expr_16 := lt(cleanup_t_uint256(expr_14), cleanup_t_uint256(expr_15))
+              if iszero(expr_16) { break }
+              let _10 := var_i_11
+              let expr_21 := _10
+              let _11 := var_r_8
+              let expr_22 := checked_add_t_uint256(_11, expr_21)
+
+              var_r_8 := expr_22
+          }
+
+      }
+  >)
+]
+
+/-- The solc output for `sumFrom` returns `first + (first + 1) + ⋯ + (bound − 1)`, and 0 when
+`bound ≤ first`. -/
+def forLoopSolcOutputTest : Bool :=
+  let funcs : Std.TreeMap YulFunctionName FunctionDefinition compare :=
+    solcSumFromFunctions.foldl (fun m (name, f) => m.insert name f) ∅
+  let code : YulContract := { dispatcher := <s { } >, functions := funcs }
+  let base := stateEg₁.toSharedState
+  let owner := base.executionEnv.codeOwner
+  let acct : Account .Yul := { (Inhabited.default : Account .Yul) with code }
+  let sh := { base with accountMap := base.accountMap.insert owner acct }
+  [(0, 0, 0), (5, 3, 0), (0, 5, 10), (3, 7, 18)].all fun (first, bound, expected) =>
+    match call 400 [UInt256.ofNat first, UInt256.ofNat bound] (.some "fun_sumFrom_27") .none
+        (.Ok sh ∅) with
+    | .ok (_, [res]) => res == UInt256.ofNat expected
+    | _ => false
+
 /-- A `switch` without a `default` branch falls through unchanged when no case matches. -/
 def defaultlessSwitchFallthroughTest : Bool :=
   let prog : Stmt := <s {
@@ -1800,6 +1896,34 @@ def precompileStaticCallTest : Bool :=
 #guard ¬ WellScoped (<s { for { } 1 { } { for { continue } 1 { } { } } } >)
 #guard (<f function okInitLeave() -> r { for { r := 7 leave } 1 { } { } } >).WellScoped
 #guard ¬ WellScoped (<s { for { leave } 1 { } { } } >)
+-- `checkStmt` accepts `break` in the body of a loop that sits inside an initializer.
+#guard WellScoped (<s { for { for { } 1 { } { break } } 0 { } { } } >)
+-- `checkStmt` rejects a body that declares the variable of the initializer again.
+#guard ¬ WellScoped (<s { for { let i := 0 } lt(i, 5) { i := add(i, 1) } { let i := 1 } } >)
+-- Every function of the solc output is well scoped.
+#guard solcSumFromFunctions.all fun (_, f) => decide f.WellScoped
+
+/-- `execStrict` runs `stmt` from the store `acc = 0` to a store with `acc = expected` and without
+`i`. With `leaves`, the run must end in a `leave`; without it, in a state `.Ok`. -/
+private def strictLoopEndsWith (leaves : Bool) (expected : Nat) (stmt : Stmt) : Bool :=
+  let store : VarStore := (∅ : VarStore).insert "acc" (UInt256.ofNat 0)
+  let finalStore : Option VarStore :=
+    match execStrict 40 stmt .none (.Ok Inhabited.default store), leaves with
+    | .ok (.Ok _ st), false => some st
+    | .ok (.Checkpoint (.Leave _ st)), true => some st
+    | _, _ => none
+  match finalStore with
+  | some st => st.get? "acc" == some (UInt256.ofNat expected) && st.get? "i" == none
+  | none => false
+
+-- `execStrict` removes the variable of the initializer when the loop ends normally, by `break`,
+-- and by `leave`.
+#guard strictLoopEndsWith false 6
+  (<s for { let i := 0 } lt(i, 4) { i := add(i, 1) } { acc := add(acc, i) } >)
+#guard strictLoopEndsWith false 3
+  (<s for { let i := 0 } 1 { i := add(i, 1) } { if eq(i, 3) { break } acc := add(acc, i) } >)
+#guard strictLoopEndsWith true 3
+  (<s for { let i := 0 } 1 { i := add(i, 1) } { if eq(i, 3) { leave } acc := add(acc, i) } >)
 
 end Yul
 
@@ -1845,6 +1969,7 @@ def main : IO UInt32 := do
     ("leaveUnassignedReturnTest", leaveUnassignedReturnTest),
     ("forLoopControlFlowTest", forLoopControlFlowTest),
     ("forLoopInitTest", forLoopInitTest),
+    ("forLoopSolcOutputTest", forLoopSolcOutputTest),
     ("defaultlessSwitchFallthroughTest", defaultlessSwitchFallthroughTest),
     ("selfdestructEip6780Test", selfdestructEip6780Test),
     ("precompileStaticCallTest", precompileStaticCallTest)
