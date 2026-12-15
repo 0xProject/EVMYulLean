@@ -2324,15 +2324,18 @@ private theorem exec_step {fuel : Nat} (ih : ∀ m < fuel, FuelEquiv m)
                 cases hPost : checkBlock sc₁ { ctx with inLoop := false } post <;>
                   cases hBody : checkBlock sc₁ { ctx with inLoop := true } body <;>
                   simp [hPost, hBody] at hChkParts
-                have hFor : checkStmt sc₁ ctx (.For [] cond post body) = some sc₁ := by
+                have hFor :
+                    checkStmt sc₁ { ctx with inLoop := false } (.For [] cond post body) =
+                      some sc₁ := by
                   simp only [checkStmt, checkBlock, hCond, ↓reduceIte, hPost, hBody]
-                have hPreCtx : checkBlock sc ctx (st :: sts) = some sc₁ :=
-                  checkBlock_mono_inLoop hPre
-                have hTail : checkBlock sc₁ ctx [.For [] cond post body] = some sc₁ := by
+                have hTail :
+                    checkBlock sc₁ { ctx with inLoop := false } [.For [] cond post body] =
+                      some sc₁ := by
                   simp only [checkBlock, hFor]
                 have hBlk :
-                    checkStmt sc ctx (.Block (st :: sts ++ [.For [] cond post body])) = some sc := by
-                  simp only [checkStmt, checkBlock_append hPreCtx hTail, Option.map]
+                    checkStmt sc { ctx with inLoop := false }
+                      (.Block (st :: sts ++ [.For [] cond post body])) = some sc := by
+                  simp only [checkStmt, checkBlock_append hPre hTail, Option.map]
                 exact (ih fuel' (Nat.lt_succ_self fuel')).exec
                   hBlk hOv ⟨rfl, hvAg⟩ trivial (Or.inl trivial) hAcc
               · cases hChkParts
