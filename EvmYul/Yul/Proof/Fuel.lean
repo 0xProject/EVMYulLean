@@ -364,7 +364,10 @@ private theorem exec_succ (ih : Mono fuel) (st : Stmt) (code : Option YulContrac
             · split
               · exact ih.exec (.Block _) code _
               · exact ih.exec (.Block default') code _
-      | For condition post body => exact ih.loop condition post body code _
+      | For pre condition post body =>
+          cases pre with
+          | nil => exact ih.loop condition post body code _
+          | cons st sts => exact ih.exec (.Block (st :: sts ++ [.For [] condition post body])) code _
       | Continue => exact .inr rfl
       | Break => exact .inr rfl
       | Leave => exact .inr rfl
@@ -405,7 +408,7 @@ private theorem loop_succ_succ (ih : Mono fuel) (condition : Expr) (post body : 
                 split
                 · exact .inr rfl
                 · rename_i afterPost _
-                  rcases ih.exec (.For condition post body) code (afterPost.overwrite? s)
+                  rcases ih.exec (.For [] condition post body) code (afterPost.overwrite? s)
                     with h | h
                   · exact .inl (by rw [h])
                   · exact .inr (by rw [h])

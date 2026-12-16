@@ -199,8 +199,20 @@ theorem exec_for
     (fuel : Nat) (cond : EvmYul.Yul.Ast.Expr) (post body : List EvmYul.Yul.Ast.Stmt)
     (code : Option EvmYul.Yul.Ast.YulContract)
     (shared : EvmYul.SharedState .Yul) (store : EvmYul.Yul.VarStore) :
-    EvmYul.Yul.exec (fuel + 1) (EvmYul.Yul.Ast.Stmt.For cond post body) code (.Ok shared store) =
+    EvmYul.Yul.exec (fuel + 1) (EvmYul.Yul.Ast.Stmt.For [] cond post body) code (.Ok shared store) =
       EvmYul.Yul.loop fuel cond post body code (.Ok shared store) := by
+  rw [EvmYul.Yul.exec.eq_def]
+
+theorem exec_for_init
+    (fuel : Nat) (st : EvmYul.Yul.Ast.Stmt) (sts : List EvmYul.Yul.Ast.Stmt)
+    (cond : EvmYul.Yul.Ast.Expr) (post body : List EvmYul.Yul.Ast.Stmt)
+    (code : Option EvmYul.Yul.Ast.YulContract)
+    (shared : EvmYul.SharedState .Yul) (store : EvmYul.Yul.VarStore) :
+    EvmYul.Yul.exec (fuel + 1) (EvmYul.Yul.Ast.Stmt.For (st :: sts) cond post body) code
+        (.Ok shared store) =
+      EvmYul.Yul.exec fuel
+        (EvmYul.Yul.Ast.Stmt.Block (st :: sts ++ [EvmYul.Yul.Ast.Stmt.For [] cond post body]))
+        code (.Ok shared store) := by
   rw [EvmYul.Yul.exec.eq_def]
 
 theorem loop_step
@@ -225,7 +237,7 @@ theorem loop_step
               match EvmYul.Yul.exec fuel (EvmYul.Yul.Ast.Stmt.Block post) code s₂.reviveJump with
               | .error e => .error e
               | .ok s₃ =>
-                match EvmYul.Yul.exec fuel (EvmYul.Yul.Ast.Stmt.For cond post body) code
+                match EvmYul.Yul.exec fuel (EvmYul.Yul.Ast.Stmt.For [] cond post body) code
                     (s₃.overwrite? s) with
                 | .error e => .error e
                 | .ok s₅ => .ok (s₅.overwrite? s) := by

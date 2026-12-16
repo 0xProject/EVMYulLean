@@ -306,7 +306,7 @@ example {code : Option YulContract} {shared : SharedState .Yul} {store store₁ 
     (hflag1 : store₁.get? flag = some (⟨1⟩ : UInt256))
     (hpost : Exec (.Block [.Let [flag] (.some (.Lit (⟨1⟩ : UInt256)))]) code
       (.Ok shared store) (.ok (.Ok shared store₁))) :
-    Exec (.For (.Lit (⟨1⟩ : UInt256)) [.Let [flag] (.some (.Lit (⟨1⟩ : UInt256)))]
+    Exec (.For [] (.Lit (⟨1⟩ : UInt256)) [.Let [flag] (.some (.Lit (⟨1⟩ : UInt256)))]
         [.If (.Var flag) [.Break], .Continue])
       code (.Ok shared store) (.ok (.Ok shared store₁)) :=
   Exec.for_step_continue Eval.lit (by decide)
@@ -316,6 +316,27 @@ example {code : Option YulContract} {shared : SharedState .Yul} {store store₁ 
       (Exec.block_cons
         (Exec.if_true (Eval.var_of_lookup hflag1) (by decide) (Exec.block_singleton Exec.break))
         Exec.checkpoint))
+
+example {code : Option YulContract} {shared : SharedState .Yul} {store : VarStore}
+    {i acc : Identifier} :
+    Exec (.For [.Let [i] (.some (.Lit (⟨1⟩ : UInt256)))] (.Var i)
+        [.Assign [i] (.Lit (UInt256.ofNat 0))] [.Assign [acc] (.Var i)])
+      code (.Ok shared store)
+      (.ok (.Ok shared
+        (((store.insert i (⟨1⟩ : UInt256)).insert acc (⟨1⟩ : UInt256)).insert i (UInt256.ofNat 0)))) :=
+  Exec.for_init
+    (Exec.block_cons Exec.let_lit
+      (Exec.block_singleton
+        (Exec.for_step_ok
+          (Eval.var_of_lookup (Std.TreeMap.get?_eq_getElem?.trans Std.TreeMap.getElem?_insert_self))
+          (by decide)
+          (Exec.block_singleton
+            (Exec.assign_var_of_lookup
+              (Std.TreeMap.get?_eq_getElem?.trans Std.TreeMap.getElem?_insert_self)))
+          (Exec.block_singleton Exec.assign_lit)
+          (Exec.for_exit
+            (Eval.var_of_lookup
+              (Std.TreeMap.get?_eq_getElem?.trans Std.TreeMap.getElem?_insert_self))))))
 
 example {shared : SharedState .Yul} {store : VarStore}
     {a b : UInt256} (hperm : shared.executionEnv.perm = true) :
